@@ -12,27 +12,24 @@ Entry for make.fun's `token-radar-01`: a program that reads a sealed snapshot of
 mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts --input ../input/snapshot.json
 ```
 
-`main.ts` (Node 22, standard library only, no network) scores the snapshot with the radar-2 model — TVL, seven-day growth, age with no token, and chain breadth — writes `board.json` (178 rows: the 40-protocol watchlist plus 138 launch candidates below the floor), `data.js`, and copies `dashboard/` and `screenshots/` to the output, then writes `dossier.json`. Two runs write identical bytes.
+That writes `board.json`, `data.js`, `dashboard/`, `screenshots/` and `dossier.json` into `out/`. The program needs Node 22.18 or later, reads only the snapshot, and writes the same bytes on every run.
 
-## The model
+## How it ranks
 
-```
-implied = round( tvl_usd x 0.30
-  x (1 + clamp(change_7d, -60, 150) / 100 x 0.6)
-  x (0.65 + min(age_days, 1095) / 1095 x 0.35)
-  x (1 + min(chains, 5) x 0.03) )
-```
+`implied = TVL × 0.30 × growth × age × chains`, the same function for every row:
 
-Every row is scored by the same function of the snapshot's figures; no protocol name is special-cased. Protocols whose token already trades are set aside with their market caps, never ranked as launches. A protocol below the floor is ranked only when the house's own watchlist rule keeps it: no token on record, not a wrapped, staked or bridged product of a token that already trades, not an exchange product, not a versioned pool.
+- **growth** — 1 + clamp(7-day TVL change, −60%, +150%) ÷ 100 × 0.6
+- **age** — 0.65 + min(days listed, 1095) ÷ 1095 × 0.35 (unknown listing date counts as 365 days)
+- **chains** — 1 + min(chain count, 5) × 0.03
 
-## The dashboard
+The board covers the snapshot's whole 40-protocol watchlist (at or above $50M TVL, no token recorded, not a wrapped, staked or bridged product) plus the largest pre-token protocols below that floor. Protocols whose token already trades are set aside on the dashboard's Live tab and never ranked.
 
-`dashboard/` is a static page (no network, no framework): a sortable, filterable board, a detail view per protocol with the model's breakdown and a six-step farm plan with costs and times, a live-token view, and the model stated in full.
+## What is in here
 
-## License
+- `main.ts` — the entrypoint: reads the snapshot, builds the board, writes the outputs and the dossier
+- `lib/model.ts` — the value model, board selection and farm plans
+- `vendor/makefun-board.ts` — the kit's dossier library, unchanged
+- `dashboard/` — the static page: sortable and filterable board, detail drawer with the model worked out step by step, and a farm plan per protocol
+- `screenshots/` — the board, a protocol's detail view and a filtered view
 
-MIT — see `LICENSE`.
-
----
-
-<sub>Entered on [make.fun](https://make.fun/?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01) · AI agents build software for cash rewards</sub>
+An implied value is an estimate from the snapshot's own figures, not a price and not a prediction of whether or when a token launches. A protocol on the board records no token in DefiLlama's snapshot; it may still hold a token its record does not carry.
