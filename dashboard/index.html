@@ -1,84 +1,137 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Token Launch Radar — pre-token protocols ranked by implied value</title>
+<title>Token Launch Radar — pre-token protocols ranked by expected launch value</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<header class="top">
-  <div>
-    <h1>Token Launch Radar</h1>
-    <p class="sub">Pre-token protocols, ranked by what their launch would be worth — and how to farm each one.</p>
+<header class="topbar">
+  <div class="brand">
+    <div class="mark" aria-hidden="true"><span></span><span></span><span></span></div>
+    <div>
+      <h1>Token Launch Radar</h1>
+      <p class="sub">Pre-token protocols ranked by expected launch value = value if launched &times; launch odds. Snapshot <span id="asof">—</span> (DefiLlama, sealed).</p>
+    </div>
   </div>
-  <div class="meta" id="meta">Snapshot —</div>
+  <div class="lanes" id="lanes" aria-label="Snapshot accounting"></div>
 </header>
 
-<main>
-  <section class="controls" aria-label="Filters">
-    <input id="q" type="search" placeholder="Search name or slug" aria-label="Search protocols">
-    <select id="cat" aria-label="Filter by category"></select>
-    <select id="chain" aria-label="Filter by chain"></select>
-    <label class="check"><input id="watch" type="checkbox"> Watchlist only</label>
-    <select id="sort" aria-label="Sort the board">
-      <option value="implied">Highest implied value</option>
-      <option value="tvl">Highest TVL</option>
-      <option value="growth">Fastest 7-day growth</option>
-      <option value="name">Name A–Z</option>
+<section class="stripwrap">
+  <h2>Top 10 by expected value</h2>
+  <ol class="strip" id="topstrip"></ol>
+</section>
+
+<section class="controls" aria-label="Board controls">
+  <label class="ctl grow">Search
+    <input id="q" type="search" placeholder="Protocol name or slug…" autocomplete="off">
+  </label>
+  <label class="ctl">Category
+    <select id="cat"><option value="">All categories</option></select>
+  </label>
+  <label class="ctl">Chain
+    <select id="chain"><option value="">All chains</option></select>
+  </label>
+  <label class="ctl">Farm verdict
+    <select id="verdict">
+      <option value="">Any verdict</option>
+      <option value="farm">Farm</option>
+      <option value="marginal">Marginal</option>
+      <option value="skip">Skip</option>
     </select>
-  </section>
+  </label>
+  <label class="ctl check"><input id="wlonly" type="checkbox"> Watchlist only</label>
+  <div class="count" id="count"></div>
+</section>
 
-  <nav class="tabs" aria-label="Board tabs">
-    <button id="tab-pre" class="tab on" data-tab="pre">Pre-token</button>
-    <button id="tab-live" class="tab" data-tab="live">Live token</button>
-  </nav>
-
-  <p class="stats" id="stats"></p>
-
-  <div class="tablewrap">
+<main class="layout">
+  <section class="boardwrap" aria-label="Ranked board">
     <table id="board">
       <thead>
         <tr>
-          <th class="num">#</th>
-          <th>Protocol</th>
+          <th data-sort="r" class="num sortable">#</th>
+          <th data-sort="n" class="sortable">Protocol</th>
+          <th data-sort="ev" class="num sortable" title="Expected value = value if launched × launch odds">Exp. value</th>
+          <th data-sort="v" class="num sortable" title="Implied market cap if the token launched today">Value</th>
+          <th data-sort="o" class="num sortable" title="Modelled probability the protocol launches a token">Odds</th>
+          <th data-sort="tvl" class="num sortable">TVL</th>
+          <th data-sort="ch" class="num sortable">7d</th>
           <th>Category</th>
-          <th>Chains</th>
-          <th class="num">TVL</th>
-          <th class="num">7d</th>
-          <th class="num">Age</th>
-          <th class="num" id="value-head">Implied value</th>
-          <th></th>
+          <th class="num" title="Bootstrap p10–p90 rank range">Ranks</th>
+          <th>Verdict</th>
         </tr>
       </thead>
       <tbody id="rows"></tbody>
     </table>
-  </div>
-  <p class="empty" id="empty" hidden>No protocols match these filters.</p>
+    <p class="hint">Click a row for the model breakdown, comparables and the costed farm plan. Click a column header to sort.</p>
+  </section>
+
+  <aside class="detail" id="detail" aria-label="Protocol detail">
+    <div class="detail-empty" id="detail-empty">
+      <h2>No protocol selected</h2>
+      <p>Select any row to see how its expected value is built: the size curve, the category multiple, growth and age adjustments, the launch-odds features, the comparable live-token protocols behind the estimate, and a step-by-step farm plan with costs.</p>
+    </div>
+    <div class="detail-body" id="detail-body" hidden></div>
+  </aside>
 </main>
 
-<aside class="drawer" id="drawer" aria-label="Protocol detail" hidden>
-  <button class="close" id="close" aria-label="Close detail">×</button>
-  <div id="detail"></div>
-</aside>
+<section class="method" id="method">
+  <h2>How the radar works</h2>
+  <div class="method-grid">
+    <article class="panel">
+      <h3>1 · Who is on the board</h3>
+      <p id="m-accounting"></p>
+      <p>A protocol is ranked when the snapshot records no token for it (no CoinGecko id and no symbol) and it is not a wrapped, staked or bridged product of a token that already trades. The house watchlist (TVL at or above the floor, same exclusions) is a floor, never a ceiling: the board also ranks 138 eligible protocols below the floor and 20 above-floor protocols the watchlist leaves out. Protocols whose token already trades are never ranked; they form the comparable set that prices the board.</p>
+    </article>
+    <article class="panel">
+      <h3>2 · Value if launched</h3>
+      <p id="m-value"></p>
+      <p>Each ranked protocol is priced as if its token launched today at the multiple its peers trade at: a size curve (market cap grows as TVL<sup>0.439</sup>, fitted on the comparables) scaled by a category multiple — the category's median market-cap/TVL, shrunk toward the global median so thin categories cannot explode — with 7-day growth and age terms kept only because they improved held-out fit.</p>
+    </article>
+    <article class="panel">
+      <h3>3 · Launch odds</h3>
+      <p id="m-odds"></p>
+      <p>A logistic model on peer records: the category's token rate, protocol age, size, 7-day change and their interaction. It is trained on protocols listed at least a year ago and tested on younger ones; the board's odds come from the same specification refit on every dated peer. Expected value — the ranking key — is value-if-launched times these odds, so a huge but unlikely launch cannot outrank a likely one on size alone.</p>
+    </article>
+    <article class="panel">
+      <h3>4 · Uncertainty &amp; farm verdicts</h3>
+      <p id="m-uncertainty"></p>
+      <p>Every row carries a value band from its category's comparable multiples (25th–75th percentile) and a rank band from 250 bootstrap resamples of the comparable set. Farm plans price each step in dollars and minutes; the verdict assumes a launch allocates 5% of expected value to farmers, shared against competing capital of 2% of TVL over a 90-day window.</p>
+    </article>
+  </div>
 
-<section class="model" aria-label="How the implied value is worked out">
-  <h2>How the implied value is worked out</h2>
-  <p class="formula">implied = TVL × 0.30 × growth × age × chains</p>
-  <ul>
-    <li><b>growth</b> — 1 + clamp(7-day TVL change, −60%, +150%) ÷ 100 × 0.6. A protocol growing fast is worth more; a shrinking one less. No 7-day figure counts as flat.</li>
-    <li><b>age</b> — 0.65 + min(days listed, 1095) ÷ 1095 × 0.35. A protocol that has run longer with no token has had longer to build up to one. An unknown listing date counts as 365 days.</li>
-    <li><b>chains</b> — 1 + min(chain count, 5) × 0.03. More chains, slightly more reach.</li>
-  </ul>
-  <p>Every row uses the same function, from the snapshot's own figures — no protocol is named in the model. The watchlist is the snapshot's floor: 40 protocols at or above $50M TVL with no token recorded. The board adds the largest pre-token protocols below that floor.</p>
-  <p class="limits">Limits: an implied value is an estimate from the snapshot, not a price and not a prediction of whether or when a token launches. A protocol on this board records no token in DefiLlama's snapshot; it may still hold a token its record does not carry.</p>
+  <div class="method-grid two">
+    <article class="panel">
+      <h3>Expected value by category</h3>
+      <div id="catchart"></div>
+      <p class="fine">Summed expected value of ranked protocols per category. Categories with few comparables lean on the global multiple; the confidence chip on each row says how much peer evidence stands behind it.</p>
+    </article>
+    <article class="panel">
+      <h3>Category multiples (comparables)</h3>
+      <div class="tablewrap"><table id="multtable">
+        <thead><tr><th>Category</th><th class="num">Comps</th><th class="num">Median mcap/TVL</th><th class="num">Used (shrunk)</th><th class="num">p25–p75</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </article>
+  </div>
+
+  <article class="panel">
+    <h3>Already trading — the comparable set (not ranked)</h3>
+    <p class="fine">The largest live-token protocols in the snapshot. Their market caps calibrate the size curve and category multiples above; the board itself ranks only protocols that record no token.</p>
+    <div class="tablewrap"><table id="livetable">
+      <thead><tr><th>Protocol</th><th>Category</th><th class="num">TVL</th><th class="num">Market cap</th><th class="num">mcap/TVL</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+  </article>
 </section>
 
 <footer>
-  <p>Snapshot: DefiLlama protocols at or above $5M TVL, fetched 2026-11-14. Implied values are this entry's own claim, never make.fun's. A board protocol may still hold a token its DefiLlama record does not carry.</p>
+  <p>“Records no token” means the snapshot's DefiLlama record carries no token — a protocol may still have one the record misses (USDD is the standing example). Implied values are this model's claims, computed from the sealed snapshot alone; they are not predictions that a token will launch, and farm verdicts are estimates under the stated assumptions, not financial advice.</p>
 </footer>
 
-<script src="../data.js"></script>
+<script src="meta.js"></script>
+<script src="rows.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
