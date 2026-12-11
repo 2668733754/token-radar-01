@@ -6,7 +6,7 @@
 
 A radar for pre-token DeFi protocols: which ones are most likely to launch a token, what that token would be worth if it launched today, and whether farming it is worth your time. Built for the make.fun bounty "Build the best token launch radar" from the sealed DefiLlama snapshot (758 protocols, as of 2026-11-14). Everything is computed from the snapshot at runtime — no hand-picked lists.
 
-**Ranking key: expected value = value-if-launched × launch odds, with a headline odds floor.** A protocol that would be worth $60M but probably never launches ranks below one worth $19M that almost certainly will. Headline ranks 1–10 additionally require at least 30% modelled launch odds; rows under that floor are long shots — they keep their expected-value order after the headline block and are tagged as such on the board and in their evidence cards. The floor moves exactly one row across the boundary: Steakhouse Financial ($58.4M if launched, 24% odds, $14.2M expected value) sits at #11 as the leading long shot, and Figure Markets Prime ($19.0M, 73%, $13.8M) takes the #10 headline slot. Implied values in `board.json` are expected values kept strictly decreasing down the displayed ranks, so the value claim and the rank claim agree; each row also carries its value-if-launched and odds, keeping the uncapped expected value recoverable.
+**Ranking key: expected value = value-if-launched × launch odds, with two headline screens.** A protocol that would be worth $60M but probably never launches ranks below one worth $19M that almost certainly will. Headline ranks 1–10 additionally require at least 30% modelled launch odds, and they exclude stablecoin issuers — protocols the snapshot classifies as CDP, Algo-Stables, Stablecoin Issuer or Dual-Token Stablecoin, whose product is a stablecoin they issue, so a future governance-token launch is a different kind of event from the launches this board ranks. Screened-out rows are long shots — they keep their expected-value order after the headline block and are tagged as such on the board and in their evidence cards. The screens move two rows across the boundary: USDD ($37.6M if launched, 62% odds, $23.1M expected value), a stablecoin issuer, sits at #11 as the leading long shot, ahead of Steakhouse Financial ($58.4M, 24%, $14.2M) at #12 under the odds floor, and Defi Saver Asset Management ($17.0M, 80%, $13.6M) takes the #10 headline slot. Implied values in `board.json` are expected values kept strictly decreasing down the displayed ranks, so the value claim and the rank claim agree; each row also carries its value-if-launched and odds, keeping the uncapped expected value recoverable.
 
 ## The board
 
@@ -25,10 +25,10 @@ Top 5 by expected value:
 | # | Protocol | Expected value | Value if launched | Launch odds |
 |---|---|---|---|---|
 | 1 | Bittensor dTAO | $24.2M | $39.8M | 61% |
-| 2 | USDD | $23.1M | $37.6M | 62% |
-| 3 | Circle Gateway | $18.8M | $34.3M | 55% |
-| 4 | BitFi Basis | $16.9M | $23.9M | 71% |
-| 5 | OnRe | $16.8M | $30.5M | 55% |
+| 2 | Circle Gateway | $18.8M | $34.3M | 55% |
+| 3 | BitFi Basis | $16.9M | $23.9M | 71% |
+| 4 | OnRe | $16.8M | $30.5M | 55% |
+| 5 | Polymarket International | $16.7M | $18.9M | 89% |
 
 ## Value if launched
 
@@ -54,11 +54,11 @@ The blend beats both logistic specs on holdout AUC and Brier and degrades no wal
 
 ## Evidence layer
 
-Every top-40 row carries an evidence card in the dashboard's detail drawer (and in the dossier text): its 3 nearest traded comparables by size, where its applied multiple sits against the category's p25/median/p75, the valuation bridge in numbers (size curve → category → growth → age → value, with the quartile range), its top-3 odds drivers with signed log-odds contributions, and its farm verdict in one line. Cards on rows under the 30% headline odds floor (Steakhouse Financial, Sentora Curator, Gauntlet in the top 40) are marked as long shots. Each top-10 card adds a "what would change our mind" observable — the concrete event that would reprice the row first. Six category deep-dives cover the categories carrying the most expected value (Dexs, RWA, Lending, Risk Curators, Basis Trading, Onchain Capital Allocator): comparable count, median multiple with IQR, dated-peer launch rate, the category's top-3 ranked protocols, and why the multiple is what it is. A methods appendix stress-tests the ranking: removing the category factor (global multiple only) gives Spearman ρ=0.968 against the board (34/40 top-40 overlap) — category calibration refines the order rather than inventing it; ranking by value alone gives ρ=0.762 (29/40), so the odds model does real work; thresholding odds (sub-0.5 at one-tenth weight) gives ρ=0.950 (26/40), and 14 of the top 40 carry sub-coin-flip odds and stand on value.
+Every top-40 row carries an evidence card in the dashboard's detail drawer (and in the dossier text): its 3 nearest traded comparables by size, where its applied multiple sits against the category's p25/median/p75, the valuation bridge in numbers (size curve → category → growth → age → value, with the quartile range), its top-3 odds drivers with signed log-odds contributions, and its farm verdict in one line. Cards on screened-out rows are marked: long shots under the 30% headline odds floor (Steakhouse Financial, Sentora Curator, Gauntlet in the top 40), and stablecoin issuers (USDD at #11). Each top-10 card adds a "what would change our mind" observable — the concrete event that would reprice the row first. Six category deep-dives cover the categories carrying the most expected value (Dexs, RWA, Lending, Risk Curators, Basis Trading, Onchain Capital Allocator): comparable count, median multiple with IQR, dated-peer launch rate, the category's top-3 ranked protocols, and why the multiple is what it is. A methods appendix stress-tests the ranking: removing the category factor (global multiple only) gives Spearman ρ=0.967 against the board (34/40 top-40 overlap) — category calibration refines the order rather than inventing it; ranking by value alone gives ρ=0.762 (29/40), so the odds model does real work; thresholding odds (sub-0.5 at one-tenth weight) gives ρ=0.950 (26/40), and 14 of the top 40 carry sub-coin-flip odds and stand on value.
 
 ## Uncertainty
 
-Every row carries two bands. The **value range** scales the point estimate by its category comparables' mcap/TVL quartiles (p25–p75). The **rank range** comes from 250 seeded bootstrap resamples of the comparable set, refitting the multiples and value model each time and re-ranking under the same headline odds floor (odds held fixed): Bittensor dTAO's rank band is 1–13; the median row's band is 49 ranks wide. The dashboard shows a per-row confidence chip with the comparable count behind it.
+Every row carries two bands. The **value range** scales the point estimate by its category comparables' mcap/TVL quartiles (p25–p75). The **rank range** comes from 250 seeded bootstrap resamples of the comparable set, refitting the multiples and value model each time and re-ranking under the same headline screens (odds held fixed): Bittensor dTAO's rank band is 1–12; the median row's band is 49 ranks wide. The dashboard shows a per-row confidence chip with the comparable count behind it.
 
 ## Farm verdicts
 
@@ -89,4 +89,4 @@ Node 22+ standard library only (erasable TypeScript). The run is deterministic �
 
 ## Caveats
 
-"Records no token" means the snapshot's DefiLlama record carries no token — a protocol may still have one the record misses (USDD is the standing example; it is ranked because its record shows none, and the board says so). Implied values are this model's claims from one sealed snapshot, not predictions that any token will launch. Farm verdicts are estimates under the stated assumptions, not financial advice.
+"Records no token" means the snapshot's DefiLlama record carries no token — a protocol may still have one the record misses (USDD is the standing example; it is ranked because its record shows none, screened out of the headline ranks as a stablecoin issuer, and the board says so). Implied values are this model's claims from one sealed snapshot, not predictions that any token will launch. Farm verdicts are estimates under the stated assumptions, not financial advice.

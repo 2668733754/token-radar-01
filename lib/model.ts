@@ -748,14 +748,41 @@ export interface BoardRowCore {
 export const HEADLINE_ODDS_FLOOR = 0.3;
 
 /**
- * Displayed ranks under the headline odds floor: rows are ordered by
- * expected value, the first ten with launch odds at or above the floor
- * take ranks 1-10, and every remaining row follows in expected-value
- * order as a long shot. Returns slug -> rank.
+ * Snapshot categories whose defining product is a stablecoin the
+ * protocol itself issues (DefiLlama's category field, as recorded in
+ * the snapshot): a CDP mints a stablecoin against collateral, an
+ * algo-stable or stablecoin issuer issues one directly, and a
+ * dual-token stablecoin system's product is its stablecoin. A future
+ * governance-token launch for one of these is a different kind of
+ * event from the launches this board ranks, so stablecoin issuers are
+ * screened out of the headline ranks and ranked as long shots.
  */
-export function headlineRanks(scored: { slug: string; ev: number; odds: number }[]): Map<string, number> {
+export const STABLECOIN_ISSUER_CATEGORIES: ReadonlySet<string> = new Set([
+  'CDP',
+  'Algo-Stables',
+  'Stablecoin Issuer',
+  'Dual-Token Stablecoin',
+]);
+
+/** True when the snapshot classifies the protocol as a stablecoin issuer. */
+export function isStablecoinIssuer(p: Protocol): boolean {
+  return p.category !== null && STABLECOIN_ISSUER_CATEGORIES.has(p.category);
+}
+
+/**
+ * Displayed ranks under the headline screens: rows are ordered by
+ * expected value, the first ten that are headline-eligible (launch
+ * odds at or above the floor and not a stablecoin issuer) take ranks
+ * 1-10, and every remaining row follows in expected-value order as a
+ * long shot. Returns slug -> rank.
+ */
+export function headlineRanks(
+  scored: { slug: string; ev: number; odds: number; stablecoinIssuer: boolean }[],
+): Map<string, number> {
   const byEv = [...scored].sort((a, z) => z.ev - a.ev || (a.slug < z.slug ? -1 : 1));
-  const headline = byEv.filter((s) => s.odds >= HEADLINE_ODDS_FLOOR).slice(0, 10);
+  const headline = byEv
+    .filter((s) => s.odds >= HEADLINE_ODDS_FLOOR && !s.stablecoinIssuer)
+    .slice(0, 10);
   const headlineSet = new Set(headline.map((s) => s.slug));
   const ordered = [...headline, ...byEv.filter((s) => !headlineSet.has(s.slug))];
   const out = new Map<string, number>();
@@ -766,7 +793,7 @@ export function headlineRanks(scored: { slug: string; ev: number; odds: number }
 /**
  * Rank ranges from resampling the comparable set: each resample refits
  * the multiples and the value model, recomputes every row's expected
- * value (odds held fixed), and re-ranks under the headline odds floor.
+ * value (odds held fixed), and re-ranks under the headline screens.
  * The p10-p90 band of the resampled ranks is the row's rank range.
  */
 export function bootstrapRankRanges(rows: BoardRowCore[], comps: Protocol[], asOf: string): Map<string, [number, number]> {
@@ -778,7 +805,12 @@ export function bootstrapRankRanges(rows: BoardRowCore[], comps: Protocol[], asO
     for (let i = 0; i < comps.length; i++) sample.push(comps[Math.floor(rand() * comps.length)]!);
     const m = computeMultiples(sample);
     const vm = fitValueModel(sample, m, asOf);
-    const scored = rows.map((r) => ({ slug: r.protocol.slug, ev: valueIfLaunched(r.protocol, vm, m, asOf).value * r.odds, odds: r.odds }));
+    const scored = rows.map((r) => ({
+      slug: r.protocol.slug,
+      ev: valueIfLaunched(r.protocol, vm, m, asOf).value * r.odds,
+      odds: r.odds,
+      stablecoinIssuer: isStablecoinIssuer(r.protocol),
+    }));
     const ranks = headlineRanks(scored);
     for (const [slug, rank] of ranks) rankSamples.get(slug)!.push(rank);
   }

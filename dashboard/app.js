@@ -1,5 +1,4 @@
-// Token Launch Radar — board, charts, filters, detail drawer. Data: meta.js, evidence.js, rows.js (generated). Fully offline.
-
+// Token Launch Radar — board, charts, filters, detail drawer. Data: meta.js, evidence.js, rows.js. Offline.
 (function () {
   'use strict';
   var rows = window.RADAR_ROWS;
@@ -11,9 +10,7 @@
     catRate: 'logit(category token-rate)', age: 'age (years)', logTVL: 'log10 TVL',
     chg7d: '7d change (%)', rateXage: 'category rate x age', rateXtvl: 'category rate x log10 TVL', age2: 'age^2 (years)'
   };
-
   var state = { q: '', cat: '', chain: '', verdict: '', wlOnly: false, sortKey: 'r', sortDir: 1, selected: null };
-
   function $(id) { return document.getElementById(id); }
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -30,7 +27,6 @@
   }
   function pct(x) { return x == null ? '—' : (x >= 0 ? '+' : '') + x.toFixed(1) + '%'; }
   function oddsPct(o) { return Math.round(o * 100) + '%'; }
-
   $('asof').textContent = meta.asOf;
   var acc = meta.accounting;
   $('lanes').innerHTML =
@@ -38,7 +34,6 @@
     '<div class="lane"><b>' + acc.liveToken + '</b><span>live token · comparables</span></div>' +
     '<div class="lane"><b>' + acc.derivativeExcluded + '</b><span>wrapped / staked / bridged</span></div>' +
     '<div class="lane"><b>' + acc.total + '</b><span>snapshot total</span></div>';
-
   var d = meta.diagnostics;
   $('m-accounting').innerHTML =
     'The snapshot holds <b>' + acc.total + '</b> protocols: <b>' + acc.ranked + '</b> ranked (' +
@@ -56,14 +51,12 @@
     '</b>, Brier ' + d.odds.brier + '. Walk-forward AUC — ' + wf +
     '. Logistic weights: ' + d.odds.weights.map(function (w) { return w.name + ' (' + (w.weight >= 0 ? '+' : '') + w.weight + ')'; }).join(', ') + '.';
   $('m-uncertainty').innerHTML =
-    'Value bands use each category’s comparable mcap/TVL quartiles; rank bands come from 250 seeded bootstrap resamples of the comparables, refitting valuation each time. Farm verdicts: expected reward = 5% of EV × capital share vs 2%-of-TVL competing capital, net of step costs, over 90 days. Top-40 rows carry an evidence card in the detail view; the appendix below stress-tests the ranking.';
-
+    'Value bands use each category’s comparable mcap/TVL quartiles; rank bands come from 250 seeded bootstrap resamples of the comparables, refitting valuation each time. Farm verdicts: expected reward = 5% of EV × capital share vs 2%-of-TVL competing capital, net of step costs, over 90 days. Top-40 rows carry an evidence card in the detail view.';
   $('topstrip').innerHTML = rows.slice(0, 10).map(function (r) {
     return '<li><button data-slug="' + esc(r.s) + '"><span class="rk">#' + r.r + '</span>' +
       '<span class="nm">' + esc(r.n) + '</span><span class="ev">' + usd(r.ev) + ' EV</span> ' +
       '<span class="od">odds ' + oddsPct(r.o) + '</span></button></li>';
   }).join('');
-
   var catSet = {};
   rows.forEach(function (r) { catSet[r.cat || 'Uncategorized'] = 1; });
   var cats = Object.keys(catSet).sort();
@@ -75,7 +68,6 @@
   $('chain').innerHTML = '<option value="">All chains</option>' + Object.keys(chainSet).sort().map(function (c) {
     return '<option value="' + esc(c) + '">' + esc(c) + '</option>';
   }).join('');
-
   function filtered() {
     var q = state.q.toLowerCase();
     var out = rows.filter(function (r) {
@@ -96,14 +88,12 @@
     });
     return out;
   }
-
   function chgCell(ch) {
     if (ch == null) return '<span class="fine">—</span>';
     var w = Math.min(100, Math.abs(ch) * 4);
     var cls = ch < 0 ? 'bar chg neg' : 'bar chg';
     return '<span class="' + cls + '"><i style="width:' + w + '%"></i></span><span class="' + (ch < 0 ? 'neg' : 'pos') + '">' + pct(ch) + '</span>';
   }
-
   function td(cls, inner) { return '<td class="' + cls + '">' + inner + '</td>'; }
   function renderBoard() {
     var list = filtered();
@@ -111,7 +101,7 @@
     $('rows').innerHTML = list.map(function (r) {
       return '<tr data-slug="' + esc(r.s) + '"' + (state.selected === r.s ? ' class="sel"' : '') + '>' +
         td('num rank', r.r) +
-        td('', '<span class="pname">' + esc(r.n) + (r.wl ? '<span class="wl" title="House watchlist">★ watchlist</span>' : '') + (r.ls ? '<span class="ls" title="Long shot: launch odds under the 30% headline floor">long shot</span>' : '') + '</span><span class="pslug">' + esc(r.s) + '</span>') +
+        td('', '<span class="pname">' + esc(r.n) + (r.wl ? '<span class="wl" title="House watchlist">★ watchlist</span>' : '') + (r.ls ? '<span class="ls" title="Long shot: launch odds under the 30% headline floor">long shot</span>' : '') + (r.si ? '<span class="si" title="Stablecoin issuer: screened out of the headline ranks">stablecoin issuer</span>' : '') + '</span><span class="pslug">' + esc(r.s) + '</span>') +
         td('num ev', usd(r.ev)) + td('num', usd(r.v)) +
         td('num', '<span class="bar"><i style="width:' + Math.round(r.o * 100) + '%"></i></span>' + oddsPct(r.o)) +
         td('num', usd(r.tvl)) + td('num', chgCell(r.ch)) +
@@ -126,14 +116,12 @@
         ? ' <span class="arr">' + (state.sortDir === 1 ? '▲' : '▼') + '</span>' : '');
     });
   }
-
   function rangeBar(lo, mid, hi) {
     var span = Math.max(1, hi - lo);
     var midPct = Math.min(100, Math.max(0, ((mid - lo) / span) * 100));
     return '<div class="rangebar"><i style="left:0;width:100%"></i><em style="left:calc(' + midPct + '% - 1px)"></em></div>' +
       '<div class="rangelabels"><span>' + usd(lo) + '</span><span>point ' + usd(mid) + '</span><span>' + usd(hi) + '</span></div>';
   }
-
   function renderDetail(r) {
     var t = r.terms;
     var ageTxt = r.age == null ? 'not listed in snapshot' : r.age + ' days (' + (r.age / 365).toFixed(1) + 'y)';
@@ -164,32 +152,29 @@
         '<table class="mini feat"><thead><tr><th>Feature</th><th class="num">Value</th><th class="num">Log-odds</th></tr></thead><tbody>' + drv + '</tbody></table>' +
         '<p style="margin-top:8px"><b>Farm:</b> ' + card.farm[0] + ' at ' + usd(card.farm[1]) + '/h from ' + usd(card.farm[2]) + ' min capital.</p>' +
         (card.ls ? '<p class="mind"><b>Long shot:</b> launch odds under the 30% headline floor, so this row ranks by expected value below the top 10.</p>' : '') +
+        (card.si ? '<p class="mind"><b>Stablecoin issuer:</b> this protocol\'s product is a stablecoin it issues, so it is screened out of the headline ranks and ranks by expected value below the top 10.</p>' : '') +
         (card.mind ? '<p class="mind"><b>What would change our mind:</b> ' + esc(card.mind) + '</p>' : '') + '</div>';
     }
     $('detail-empty').hidden = true;
     var body = $('detail-body');
     body.hidden = false;
     body.innerHTML =
-      '<div class="dhead"><div><h2>#' + r.r + ' ' + esc(r.n) + '</h2><div class="dslug">' + esc(r.s) + ' · ' + esc(r.cat || 'Uncategorized') + (r.ls ? ' · <span class="ls">long shot</span>' : '') + '</div></div>' +
+      '<div class="dhead"><div><h2>#' + r.r + ' ' + esc(r.n) + '</h2><div class="dslug">' + esc(r.s) + ' · ' + esc(r.cat || 'Uncategorized') + (r.ls ? ' · <span class="ls">long shot</span>' : '') + (r.si ? ' · <span class="si">stablecoin issuer</span>' : '') + '</div></div>' +
       '<div class="big"><b>' + usd(r.ev) + '</b><span>expected value</span></div></div>' +
       '<dl class="kv">' + [
         ['Value if launched', usd(r.v)], ['Launch odds', oddsPct(r.o)], ['TVL', usd(r.tvl)],
         ['7-day change', pct(r.ch)], ['Age since listing', ageTxt], ['Chains', esc(r.chains.join(', '))],
         ['Watchlist', r.wl ? 'yes' : 'no'], ['Confidence', r.conf + ' (' + r.compN + ' category comparables)']
       ].map(function (kv) { return '<dt>' + kv[0] + '</dt><dd>' + kv[1] + '</dd>'; }).join('') + '</dl>' + cardHtml +
-
       '<div class="dsec"><h3>Value model</h3>' +
       '<div class="eq">size curve ' + usd(t.sizeBase) + ' × category <span class="t">' + t.factor + '</span> × growth <span class="t">' + t.growthMult + '</span> × age <span class="t">' + t.ageMult + '</span> = <b>' + usd(r.v) + '</b></div>' +
       '<p class="fine" style="margin-top:6px">Multiple used: ' + t.blend + '× TVL (shrunk toward global ' + meta.diagnostics.globalMedian + '). Category peer token rate: ' + oddsPct(t.catRate) + '.</p>' +
       '<h3 style="margin-top:10px">Value range (category quartiles)</h3>' + rangeBar(r.vlo, r.v, r.vhi) +
       '<p class="fine" style="margin-top:6px">Bootstrap rank range: <b>#' + r.rlo + '–#' + r.rhi + '</b> (p10–p90, 250 resamples).</p></div>' +
-
       '<div class="dsec"><h3>Launch-odds features (logistic component)</h3>' +
       '<table class="mini feat"><thead><tr><th>Feature</th><th class="num">Value</th><th class="num">Log-odds</th></tr></thead><tbody>' + featsHtml + '</tbody></table></div>' +
-
       (card ? '' : '<div class="dsec"><h3>Comparables pricing this row</h3>' +
       '<table class="mini"><thead><tr><th>Live-token peer</th><th class="num">TVL</th><th class="num">Market cap</th><th class="num">mcap/TVL</th></tr></thead><tbody>' + compsHtml + '</tbody></table></div>') +
-
       '<div class="dsec"><h3>Farm plan — <span class="chip ' + r.farm.verdict + '">' + r.farm.verdict + '</span></h3>' +
       '<dl class="kv">' +
       '<dt>Min viable capital</dt><dd>' + usd(r.farm.mc) + ' (' + esc(r.farm.tier) + ')</dd>' +
@@ -201,7 +186,6 @@
       '<ol class="farm">' + stepsHtml + '</ol>' +
       '<div class="risk"><b>Risk:</b> ' + esc(r.farm.risk) + '</div></div>';
   }
-
   function select(slug, pushHash) {
     var r = null;
     for (var i = 0; i < rows.length; i++) if (rows[i].s === slug) { r = rows[i]; break; }
@@ -214,14 +198,11 @@
     });
     if (pushHash) history.replaceState(null, '', '#d=' + encodeURIComponent(slug));
   }
-
-  // ---- charts (inline SVG)
   function svgOpen(w, h, label) { return '<svg viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="' + label + '">'; }
   function txt(x, y, s, fill, size, anchor) {
     return '<text x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" fill="' + fill + '" font-size="' + size + '"' +
       (anchor ? ' text-anchor="' + anchor + '"' : '') + '>' + s + '</text>';
   }
-
   function renderCatChart() {
     var top = evd.categories.slice(0, 8), max = top.length ? top[0][1] : 1, W = 640, rowH = 26, labelW = 190;
     var parts = [svgOpen(W, top.length * rowH + 8, 'Expected value by category')];
@@ -233,7 +214,6 @@
     });
     $('catchart').innerHTML = parts.join('') + '</svg>';
   }
-
   function renderHist() {
     var edges = [0, 0.1, 0.25, 0.5, 1, 2, 4, 7, 11, 16, 26];
     var bins = edges.slice(1).map(function () { return 0; });
@@ -251,7 +231,6 @@
     parts.push(txt(W - 4, base + 24, 'expected value', '#5f708f', 10, 'end') + '</svg>');
     $('histchart').innerHTML = parts.join('');
   }
-
   function renderScatter() {
     var top = rows.slice(0, 60), W = 640, H = 235, L = 52, R = 14, T = 12, B = 30;
     var lv = top.map(function (r) { return Math.log10(Math.max(r.v, 1)); });
@@ -275,7 +254,6 @@
     parts.push('</svg><div class="legend">verdict:<i style="background:#2dd4bf"></i>farm<i style="background:#f5b544"></i>marginal<i style="background:#5f708f"></i>skip</div>');
     $('scatterchart').innerHTML = parts.join('');
   }
-
   function renderDeepDives() {
     $('deepdives').innerHTML = evd.deepDives.map(function (dv) {
       return '<div class="dive"><b class="dname">' + esc(dv.name) + '</b> <span class="dmeta">' + usd(dv.ev) + ' EV · ' + dv.rows + ' rows · ' +
@@ -283,7 +261,6 @@
         dv.top.map(function (t) { return esc(t[0]) + ' #' + t[1]; }).join(', ') + '</span><p>' + esc(dv.text) + '</p></div>';
     }).join('');
   }
-
   function renderAppendix() {
     var best = evd.oddsComparison.reduce(function (a, s) { return s.auc > a.auc ? s : a; }, evd.oddsComparison[0]);
     var specRows = evd.oddsComparison.map(function (s) {
@@ -292,13 +269,12 @@
     }).join('');
     var vh = evd.valueHoldout, sn = evd.sensitivity;
     $('appendix').innerHTML =
-      '<p><b>Odds spec test</b> (train ≥365d, test younger; walk-forward at other age cuts). The blend beats both logistic specs on holdout AUC and Brier and degrades no walk-forward cut by more than 0.003.</p>' +
+      '<p><b>Odds spec test</b> (train ≥365d, test younger; walk-forward at other age cuts). The blend beats both logistic specs on holdout AUC and Brier, degrading no walk-forward cut by more than 0.003.</p>' +
       '<div class="tablewrap"><table><thead><tr><th>Spec</th><th class="num">Holdout AUC</th><th class="num">Brier</th><th>Walk-forward AUC</th></tr></thead><tbody>' + specRows + '</tbody></table></div>' +
       '<p><b>Valuation holdout</b> (dated comps, log-RMSE): base ' + vh.rmseBase + ' · +growth ' + vh.rmseGrowth + ' · +age ' + vh.rmseAge + ' · both ' + vh.rmseBoth + ' (train ' + vh.trainN + ', test ' + vh.testN + '); growth coef ' + vh.growthCoef + ', age coef ' + vh.ageCoef + '/yr.</p>' +
-      '<p><b>Ranking sensitivity</b> (Spearman ρ vs board; top-40 overlap): global multiple only ρ=' + sn.globalOnlyRho + ' (' + sn.globalOnlyTop40 + '/40) — category calibration refines the order. Value alone: ρ=' + sn.valueOnlyRho + ' (' + sn.valueOnlyTop40 + '/40) — the odds model does real work. Odds thresholded (sub-0.5 at one-tenth weight): ρ=' + sn.thresholdRho + ' (' + sn.thresholdTop40 + '/40); ' + sn.top40BelowHalf + ' of the top 40 carry sub-coin-flip odds and stand on value.</p>' +
+      '<p><b>Ranking sensitivity</b> (Spearman ρ vs board; top-40 overlap): global multiple only ρ=' + sn.globalOnlyRho + ' (' + sn.globalOnlyTop40 + '/40) — category calibration refines the order. Value alone: ρ=' + sn.valueOnlyRho + ' (' + sn.valueOnlyTop40 + '/40) — the odds model does real work. Odds thresholded (sub-0.5 at one-tenth weight): ρ=' + sn.thresholdRho + ' (' + sn.thresholdTop40 + '/40); ' + sn.top40BelowHalf + ' of the top 40 carry sub-coin-flip odds.</p>' +
       '<p><b>Limits.</b> ' + esc(evd.limitations) + '</p>';
   }
-
   function renderTables() {
     $('multtable').querySelector('tbody').innerHTML = evd.multiples.map(function (m) {
       return '<tr><td>' + esc(m[0]) + '</td><td class="num">' + m[1] + '</td><td class="num">' + m[2] + '×</td><td class="num">' + m[3] + '×</td><td class="num">' + m[4] + '–' + m[5] + '</td></tr>';
@@ -307,7 +283,6 @@
       return '<tr><td>' + esc(p.name) + '</td><td>' + esc(p.cat || '—') + '</td><td class="num">' + usd(p.tvl) + '</td><td class="num">' + usd(p.mcap) + '</td><td class="num">' + p.ratio + '×</td></tr>';
     }).join('');
   }
-
   $('q').addEventListener('input', function (e) { state.q = e.target.value; renderBoard(); });
   $('cat').addEventListener('change', function (e) { state.cat = e.target.value; renderBoard(); });
   $('chain').addEventListener('change', function (e) { state.chain = e.target.value; renderBoard(); });
@@ -329,8 +304,6 @@
       renderBoard();
     });
   });
-
-  // initial state from hash (shareable views + screenshots)
   function applyHash() {
     var h = location.hash.replace(/^#/, '');
     h.split('&').forEach(function (part) {

@@ -11,6 +11,7 @@ import {
   ageDays,
   blendFor,
   HEADLINE_ODDS_FLOOR,
+  isStablecoinIssuer,
   oddsFeatureValues,
   percentile,
   type Multiples,
@@ -58,6 +59,8 @@ export interface EvidenceCard {
   farm: [string, number, number];
   /** 1 when launch odds sit under the headline floor (a long shot). */
   ls?: 1;
+  /** 1 when the protocol is a stablecoin issuer, screened out of the headline ranks. */
+  si?: 1;
   /** Top-10 rows only: the observable that would reprice this row first. */
   mind?: string;
 }
@@ -175,6 +178,7 @@ export function buildCards(
       farm: [row.farm.verdict, row.farm.usdPerHour, row.farm.minCapitalUsd],
     };
     if (row.odds < HEADLINE_ODDS_FLOOR) card.ls = 1;
+    if (isStablecoinIssuer(p)) card.si = 1;
     if (row.rank <= 10) card.mind = changeOurMind(row, multiples, model, asOf);
     return card;
   });
@@ -259,8 +263,8 @@ export function buildDeepDives(
       .map((r) => [r.p.name, r.rank] as [string, number]);
     const rel = med >= multiples.globalMedian ? 'above' : 'below';
     const text =
-      `${compN} traded comps: median multiple ${med.toFixed(3)} (IQR ${p25.toFixed(3)}-${p75.toFixed(3)}), ${rel} the global ${multiples.globalMedian.toFixed(3)}; applied blend ${blend.toFixed(3)}. ` +
-      `${(launchRate * 100).toFixed(0)}% of dated ${name} peers carry a token (all peers ${(model.globalRate * 100).toFixed(0)}%). ` +
+      `${compN} comps: median multiple ${med.toFixed(3)} (IQR ${p25.toFixed(3)}-${p75.toFixed(3)}), ${rel} the global ${multiples.globalMedian.toFixed(3)}; applied blend ${blend.toFixed(3)}. ` +
+      `${(launchRate * 100).toFixed(0)}% of dated ${name} peers carry a token (all: ${(model.globalRate * 100).toFixed(0)}%). ` +
       `${list.length} rows hold $${(ev / 1e6).toFixed(1)}M of EV, led by ${top[0]![0]} (#${top[0]![1]}). ` +
       categoryClause(name);
     return {
@@ -374,14 +378,16 @@ export function buildEvidence(input: EvidenceInput) {
   const multiplesTable = [...multiples.byCategory.entries()]
     .map(([name, st]) => [name, st.n, r3(st.median), r3(st.blend), r3(st.p25), r3(st.p75)] as [string, number, number, number, number, number])
     .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+  const screened = rows.filter((r) => isStablecoinIssuer(r.p));
+  const topScreened = screened[0]!;
   const limitations =
     `The snapshot is sealed at ${asOf}; anything launched, announced or repriced after that date is invisible here. ` +
-    `Headline ranks 1-10 require at least 30% modelled launch odds; rows under the floor are long shots, ranked by expected value after the headline block. ` +
-    `Two top rows need care: USDD is recorded without a token in the snapshot and is ranked as pre-token on that basis, ` +
+    `Headline ranks 1-10 require at least 30% modelled launch odds and exclude stablecoin issuers (categories CDP, Algo-Stables, Stablecoin Issuer, Dual-Token Stablecoin); screened-out rows are long shots in expected-value order after the headline block. ` +
+    `Two top rows need care: ${topScreened.p.name} (#${topScreened.rank}, the highest-EV of ${screened.length} screened stablecoin issuers) is recorded without a token and is ranked as pre-token on that basis, ` +
     `and Polymarket International's odds are carried largely by its category's peer rate rather than protocol-specific signals. ` +
     `Comparables are protocols whose tokens already trade with a recorded market cap, so the multiples inherit survivorship: ` +
     `launches that failed and delisted leave no comparable behind. ` +
-    `${input.undatedCount} protocols have no listing date; their age enters both models at the peer median, which flattens their odds toward the category mean. ` +
+    `${input.undatedCount} protocols have no listing date; their age enters both models at the peer median, flattening their odds toward the category mean. ` +
     `Farm $/hour figures assume snapshot TVL persists and airdrop value lands near the modelled expected value; both are optimistic for thin-TVL rows.`;
   return {
     cards,
