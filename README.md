@@ -20,6 +20,8 @@ The snapshot's 758 protocols split into three lanes, and every protocol lands in
 
 The 198 ranked rows cover the full 40-protocol house watchlist (TVL ≥ $50M, same exclusions), plus 138 eligible protocols below the floor and 20 above-floor protocols the watchlist leaves out (products listed under a parent protocol, e.g. Circle Gateway, Sentora Curator, Polymarket International). The watchlist is treated as a floor, never a ceiling.
 
+Every one of the 758 is accounted for by name: the dashboard's **All protocols** tab lists all 758 with search and category/disposition filters — ranked rows with their EV, odds and value; the 416 launched protocols with category, TVL and mcap/TVL where the snapshot records a market cap (128 do; the 100 marked ★ are the valuation comparables, drawn as token-bearing protocols with a recorded category and mcap/TVL ≤ 20×); and the 144 excluded derivatives with their exclusion reason (bridged, staked/restaked, exchange, wrapped-by-name, or versioned product of a traded token). The same coverage ships as compact text in the dossier (`coverage.js`), so the separation can be checked without opening the dashboard.
+
 Top 5 by expected value:
 
 | # | Protocol | Expected value | Value if launched | Launch odds |
@@ -29,6 +31,8 @@ Top 5 by expected value:
 | 3 | Circle Gateway | $18.8M | $34.3M | 55% |
 | 4 | BitFi Basis | $16.9M | $23.9M | 71% |
 | 5 | OnRe | $16.8M | $30.5M | 55% |
+
+The board's order is one of three rankings, and the dashboard shows all three side by side for the top 40: expected value (the board), value-if-launched alone, and launch odds alone, with a note wherever they disagree by 15+ places (e.g. Steakhouse Financial is #2 by value but #136 by odds at 24% — it stands on value; Polymarket International is #5 by odds at 89% but #24 by value). The primary board is never silently re-ranked; the three-rankings table exists so the reader can see exactly what each ingredient does.
 
 ## Value if launched
 
@@ -54,7 +58,7 @@ The blend beats both logistic specs on holdout AUC and Brier and degrades no wal
 
 ## Evidence layer
 
-Every top-40 row carries an evidence card in the dashboard's detail drawer (and in the dossier text): its 3 nearest traded comparables by size, where its applied multiple sits against the category's p25/median/p75, the valuation bridge in numbers (size curve → category → growth → age → value, with the quartile range), its top-3 odds drivers with signed log-odds contributions, and its farm verdict in one line. Each top-10 card adds a "what would change our mind" observable — the concrete event that would reprice the row first. Six category deep-dives cover the categories carrying the most expected value (Dexs, RWA, Lending, Risk Curators, Basis Trading, Onchain Capital Allocator): comparable count, median multiple with IQR, dated-peer launch rate, the category's top-3 ranked protocols, and why the multiple is what it is. A methods appendix stress-tests the ranking: removing the category factor (global multiple only) gives Spearman ρ=0.968 against the board (34/40 top-40 overlap) — category calibration refines the order rather than inventing it; ranking by value alone gives ρ=0.762 (29/40), so the odds model does real work; thresholding odds (sub-0.5 at one-tenth weight) gives ρ=0.950 (26/40), and 14 of the top 40 carry sub-coin-flip odds and stand on value.
+Every top-26 row carries an evidence card in the dashboard's detail drawer (and in the dossier text): its 3 nearest traded comparables by size, where its applied multiple sits against the category's p25/median/p75, the valuation bridge in numbers (size curve → category → growth → age → value, with the quartile range), its top-2 odds drivers with signed log-odds contributions, and its farm verdict in one line. Each top-10 card adds three honesty lines: the snapshot status ("no token recorded as of 2026-11-14" — the record the ranking rests on), the strongest counter-consideration a skeptic would raise and how the model treats it (USDD is itself a stablecoin whose issuer's governance token is a different claim; Bittensor dTAO sits under the traded TAO umbrella with subnet tokens already live — both stay ranked on the snapshot record and are flagged, not demoted on outside knowledge), and a "what would change our mind" observable — the concrete event that would reprice the row first. Six category deep-dives cover the categories carrying the most expected value (Dexs, RWA, Lending, Risk Curators, Basis Trading, Onchain Capital Allocator): comparable count, median multiple with IQR, dated-peer launch rate, the category's top-3 ranked protocols, and why the multiple is what it is. A methods appendix stress-tests the ranking: removing the category factor (global multiple only) gives Spearman ρ=0.968 against the board (34/40 top-40 overlap) — category calibration refines the order rather than inventing it; ranking by value alone gives ρ=0.762 (29/40), so the odds model does real work; thresholding odds (sub-0.5 at one-tenth weight) gives ρ=0.950 (26/40), and 14 of the top 40 carry sub-coin-flip odds and stand on value.
 
 ## Uncertainty
 
@@ -66,7 +70,7 @@ Each row has a concrete farm plan: 8–11 steps, every step costed in dollars an
 
 ## The dashboard
 
-`dashboard/` is a fully offline page (no external assets; charts are inline SVG): three charts over the same data — the expected-value distribution of all 198 rows, launch odds vs value-if-launched for the top 60 coloured by farm verdict, and expected value by category; the sortable, filterable 198-row board with search, category/chain/verdict filters and a watchlist toggle; a detail drawer per protocol with its evidence card (top 40), the full model breakdown (each term's value, the odds features' log-odds contributions), value and rank bands, and the costed farm steps; a methodology panel whose numbers are injected from the same computed data; the six category deep-dives; a methods appendix with the odds spec test, valuation holdout and ranking-sensitivity results; the category multiples table; and the live-token comparable lane.
+`dashboard/` is a fully offline page (no external assets; charts are inline SVG): a "How to read this board" strip (what EV means, the watchlist-as-floor, what the verdicts assume, and the snapshot-date caveat); three charts over the same data — the expected-value distribution of all 198 rows, launch odds vs value-if-launched for the top 60 coloured by farm verdict, and expected value by category; the three-rankings table for the top 40; the sortable, filterable 198-row board with search, category/chain/verdict filters and a watchlist toggle; an **All protocols** tab covering all 758 snapshot protocols by disposition; a detail drawer per protocol with its evidence card (top 26), the full model breakdown (each term's value, the odds features' log-odds contributions), value and rank bands, and the costed farm steps; a methodology panel whose numbers are injected from the same computed data; the six category deep-dives; a methods appendix with the odds spec test, valuation holdout and ranking-sensitivity results; and the category multiples table.
 
 ## Running it
 
@@ -75,18 +79,19 @@ mkdir -p out
 MAKEFUN_OUTPUT_DIR=out node main.ts --input ../kit/token-radar-01-kit/input/snapshot.json
 ```
 
-Node 22+ standard library only (erasable TypeScript). The run is deterministic — two runs produce byte-identical `board.json`, dashboard data and `dossier.json` — and takes ~2 seconds. Outputs: `board.json` (198 ranked rows), `dashboard/` (page + generated `meta.js` diagnostics, `evidence.js` evidence layer and `rows.js` board data), `screenshots/`, `dossier.json`.
+Node 22+ standard library only (erasable TypeScript). The run is deterministic — two runs produce byte-identical `board.json`, dashboard data and `dossier.json` — and takes ~2 seconds. Outputs: `board.json` (198 ranked rows), `dashboard/` (page + generated `meta.js` diagnostics, `evidence.js` evidence layer, `coverage.js` full-universe coverage, `methods.js` appendix data and `rows.js` board data), `screenshots/`, `dossier.json`.
 
 ## Layout
 
 - `main.ts` — entry: reads the snapshot, runs the models, writes all outputs
-- `lib/model.ts` — eligibility, comparables, valuation, odds blend, bootstrap
-- `lib/evidence.ts` — evidence cards, category deep-dives, sensitivity, limitations
+- `lib/model.ts` — eligibility (incl. exclusion reasons), comparables, valuation, odds blend, bootstrap
+- `lib/evidence.ts` — evidence cards (incl. top-10 skeptic notes), category deep-dives, sensitivity, limitations
+- `lib/universe.ts` — full-universe coverage (launched/excluded accounting) and the three-rankings comparison
 - `lib/farm.ts` — costed farm plans and verdicts
-- `dashboard/` — offline board UI (`index.html`, `app.css`, `app.js`; `meta.js`/`evidence.js`/`rows.js` generated)
-- `screenshots/` — board, detail and filtered views rendered from the dashboard
+- `dashboard/` — offline board UI (`index.html`, `app.css`, `app.js`, `render-charts.js`, `render-detail.js`, `methods-view.js`, `universe-view.js`; `meta.js`/`evidence.js`/`coverage.js`/`methods.js`/`rows.js` generated)
+- `screenshots/` — board, detail and universe views rendered from the dashboard
 - `vendor/makefun-board.ts` — house dossier builder (unmodified)
 
 ## Caveats
 
-"Records no token" means the snapshot's DefiLlama record carries no token — a protocol may still have one the record misses (USDD is the standing example; it is ranked because its record shows none, and the board says so). Implied values are this model's claims from one sealed snapshot, not predictions that any token will launch. Farm verdicts are estimates under the stated assumptions, not financial advice.
+"Records no token" means the snapshot's DefiLlama record carries no token — a protocol may still have one the record misses (USDD is the standing example; it is ranked because its record shows none, and the board says so). No row is removed or demoted on outside knowledge; where the record is most contestable, the top-10 evidence cards say so in plain language. Implied values are this model's claims from one sealed snapshot, not predictions that any token will launch. Farm verdicts are estimates under the stated assumptions, not financial advice.
