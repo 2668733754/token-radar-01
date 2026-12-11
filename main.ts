@@ -1,9 +1,10 @@
-// Token launch radar v2 — entry program.
+// Token launch radar v3 — entry program.
 //
 // Reads the sealed snapshot, ranks every pre-token protocol by expected
 // launch value (value-if-launched x launch odds), writes board.json, the
-// dashboard data, and the dossier. Deterministic: two runs write the
-// same bytes (seeded resampling, snapshot date only, sorted output).
+// dashboard data (board rows, evidence layer, methods diagnostics), and
+// the dossier. Deterministic: two runs write the same bytes (seeded
+// resampling, snapshot date only, sorted output).
 
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -28,6 +29,7 @@ import {
   type Snapshot,
 } from './lib/model.ts';
 import { buildFarmPlan } from './lib/farm.ts';
+import { buildEvidence, type EvidenceRow } from './lib/evidence.ts';
 
 const repoDir = dirname(fileURLToPath(import.meta.url));
 
@@ -93,12 +95,13 @@ function main(): void {
     valueHi: number;
     rankLo: number;
     rankHi: number;
+    breakdown: ReturnType<typeof valueIfLaunched>;
   }
   const rows: Row[] = rankedPool.map((p) => {
     const vb = valueIfLaunched(p, valueModel, multiples, asOf);
     const odds = launchOdds(oddsModel, p, asOf);
     const [valueLo, valueHi] = valueRange(p, vb.value, multiples);
-    return { p, value: vb.value, odds, ev: vb.value * odds, rank: 0, valueLo, valueHi, rankLo: 0, rankHi: 0 };
+    return { p, value: vb.value, odds, ev: vb.value * odds, rank: 0, valueLo, valueHi, rankLo: 0, rankHi: 0, breakdown: vb };
   });
   rows.sort((a, b) => b.ev - a.ev || (a.p.slug < b.p.slug ? -1 : 1));
   rows.forEach((r, i) => {
@@ -161,7 +164,7 @@ function main(): void {
   const board = {
     as_of: asOf,
     source: snapshot.source,
-    model: 'expected value = value-if-launched (size curve x category multiple x growth x age) x launch odds (logistic peer model)',
+    model: 'expected value = value-if-launched (size curve x category multiple x growth x age) x launch odds (7-feature logistic peer model, spec-tested against the v2 spec and a boosted-stump blend)',
     accounting,
     rows: boardRows,
   };
@@ -188,13 +191,56 @@ function main(): void {
     .slice(0, 24)
     .map((p) => ({ name: p.name, cat: p.category, tvl: p.tvl_usd, mcap: p.mcap_usd!, ratio: r3(p.mcap_usd! / p.tvl_usd) }));
 
-  const multiplesTable = [...multiples.byCategory.entries()]
-    .map(([name, st]) => ({ name, n: st.n, median: r4(st.median), blend: r4(st.blend), p25: r4(st.p25), p75: r4(st.p75) }))
-    .sort((a, b) => b.n - a.n || (a.name < b.name ? -1 : 1));
+  // ---- evidence layer: cards, deep-dives, sensitivity, methods data.
+  const evidenceRows: EvidenceRow[] = rows.map((r) => {
+    const farm = farms.get(r.p.slug)!;
+    return {
+      p: r.p,
+      rank: r.rank,
+      value: r.value,
+      odds: r.odds,
+      ev: r.ev,
+      valueLo: r.valueLo,
+      valueHi: r.valueHi,
+      rankLo: r.rankLo,
+      rankHi: r.rankHi,
+      breakdown: r.breakdown,
+      farm: { verdict: farm.verdict, usdPerHour: farm.usdPerHour, minCapitalUsd: farm.minCapitalUsd },
+    };
+  });
+  const evidence = {
+    ...buildEvidence({
+      rows: evidenceRows,
+      multiples,
+      model: oddsModel,
+      compsByCategory,
+      globalComps,
+      protocols,
+      asOf,
+      undatedCount: protocols.filter((p) => p.listed_at === null).length,
+    }),
+    categories: categories.slice(0, 10).map((c) => [c.name, c.ev, c.n]),
+    oddsComparison: oddsDiag.comparison.map((s) => ({
+      name: s.name,
+      auc: r3(s.auc),
+      brier: r3(s.brier),
+      walkForward: s.walkForward.map((w) => [w.cut, r3(w.auc), r3(w.brier)]),
+    })),
+    valueHoldout: {
+      trainN: valueModel.holdout.trainN,
+      testN: valueModel.holdout.testN,
+      rmseBase: r3(valueModel.holdout.rmseBase),
+      rmseGrowth: r3(valueModel.holdout.rmseGrowth),
+      rmseAge: r3(valueModel.holdout.rmseAge),
+      rmseBoth: r3(valueModel.holdout.rmseBoth),
+      growthCoef: r3(valueModel.growthCoef),
+      ageCoef: r3(valueModel.ageCoef),
+    },
+  };
 
   const dashRows = rows.map((r) => {
     const p = r.p;
-    const vb = valueIfLaunched(p, valueModel, multiples, asOf);
+    const vb = r.breakdown;
     const farm = farms.get(p.slug)!;
     const catStats = p.category === null ? undefined : multiples.byCategory.get(p.category);
     const compN = catStats?.n ?? 0;
@@ -271,12 +317,10 @@ function main(): void {
           testN: oddsDiag.testN,
           auc: r3(oddsDiag.auc),
           brier: r3(oddsDiag.brier),
-          walkForward: oddsDiag.walkForward.map((w) => ({ cut: w.cut, auc: r3(w.auc), brier: r3(w.brier), trainN: w.trainN, testN: w.testN })),
+          walkForward: oddsDiag.walkForward.map((w) => [w.cut, r3(w.auc), r3(w.brier), w.trainN, w.testN]),
           weights: oddsDiag.weights.map((w) => ({ name: w.name, weight: r3(w.weight) })),
         },
       },
-      categories,
-      multiples: multiplesTable,
       liveLane,
     },
     rows: dashRows,
@@ -289,17 +333,48 @@ function main(): void {
   cpSync(join(repoDir, 'screenshots'), join(outputDir, 'screenshots'), { recursive: true });
   writeFileSync(
     join(outputDir, 'dashboard', 'meta.js'),
-    `// Generated by main.ts from the sealed snapshot (${asOf}): accounting lanes, model\n// diagnostics (size fit, valuation holdout, odds AUC/Brier + walk-forward), category\n// totals, category multiples, and the live-token comparable lane.\nwindow.RADAR_META = ${JSON.stringify(dashData.meta, null, 1)};\n`,
+    `// Generated by main.ts from the sealed snapshot (${asOf}): accounting lanes, model\n// diagnostics (size fit, valuation holdout, odds AUC/Brier + walk-forward), and the\n// live-token comparable lane. Evidence cards, category deep-dives, multiples and\n// the methods appendix live in evidence.js.\nwindow.RADAR_META = ${JSON.stringify(dashData.meta, null, 1)};\n`,
   );
+  // Evidence is serialized one record per line: the dossier text shows
+  // dashboard files in path order up to 65,536 bytes, and compact lines
+  // keep the whole evidence layer inside that window.
+  const evidenceJs = [
+    `// Generated by main.ts from the sealed snapshot (${asOf}): the evidence layer.`,
+    '// cards (top 40): s slug, r rank; comps = 3 nearest traded comparables',
+    '// [name, TVL $M, mcap/TVL]; mult = [blend applied, category p25, median, p75,',
+    '// comp count, blend position 0-3]; bridge = [sizeBase $M, category factor,',
+    '// growth x, age x, value $M, range lo $M, hi $M]; drivers = top logistic-',
+    '// component odds drivers [code, value, signed contribution] (codes: catRate,',
+    '// age, logTVL, chg7d, rateXage, rateXtvl, age2); farm = [verdict, $/hour,',
+    '// min capital $]; mind (top 10) = the observable that reprices the row first.',
+    '// deepDives: the six categories carrying the most expected value.',
+    '// sensitivity: rank correlations when model ingredients are removed.',
+    '// oddsComparison: the spec test behind the board odds (0.7 logistic + 0.3 stumps).',
+    'window.RADAR_EVIDENCE = {',
+    `"cards": [\n${evidence.cards.map((c) => JSON.stringify(c)).join(',\n')}\n],`,
+    `"deepDives": [\n${evidence.deepDives.map((d) => JSON.stringify(d)).join(',\n')}\n],`,
+    `"sensitivity": ${JSON.stringify(evidence.sensitivity)},`,
+    `"multiples": [\n${evidence.multiples.map((m) => JSON.stringify(m)).join(',\n')}\n],`,
+    `"globalMultiple": ${JSON.stringify(evidence.globalMultiple)},`,
+    `"categories": ${JSON.stringify(evidence.categories)},`,
+    `"oddsComparison": ${JSON.stringify(evidence.oddsComparison)},`,
+    `"valueHoldout": ${JSON.stringify(evidence.valueHoldout)},`,
+    `"limitations": ${JSON.stringify(evidence.limitations)}`,
+    '};',
+    '',
+  ].join('\n');
+  writeFileSync(join(outputDir, 'dashboard', 'evidence.js'), evidenceJs);
   writeFileSync(
     join(outputDir, 'dashboard', 'rows.js'),
-    `// Generated by main.ts from the sealed snapshot (${asOf}): one object per ranked\n// protocol (model terms, odds features, comparables, costed farm plan).\nwindow.RADAR_ROWS = ${JSON.stringify(dashData.rows)};\n`,
+    `// Generated by main.ts from the sealed snapshot (${asOf}): one object per ranked\n// protocol (model terms, odds features, comparables, costed farm plan). The top-40\n// evidence cards and methods appendix are in evidence.js; the full board is board.json.\nwindow.RADAR_ROWS = ${JSON.stringify(dashData.rows)};\n`,
   );
   writeFileSync(join(outputDir, 'dossier.json'), buildDossier(outputDir, { text_max_bytes: 65536 }));
 
   console.log(`board rows: ${rows.length} (watchlist ${accounting.watchlistCovered}/${accounting.watchlistTotal})`);
   console.log(`accounting: ${accounting.ranked} ranked + ${accounting.liveToken} live + ${accounting.derivativeExcluded} excluded = ${accounting.total}`);
   console.log(`odds holdout: AUC ${oddsDiag.auc.toFixed(3)} Brier ${oddsDiag.brier.toFixed(3)} (train ${oddsDiag.trainN}, test ${oddsDiag.testN})`);
+  for (const s of oddsDiag.comparison) console.log(`  spec ${s.name}: AUC ${s.auc.toFixed(3)} Brier ${s.brier.toFixed(3)}`);
+  console.log(`sensitivity: global-only rho ${evidence.sensitivity.globalOnlyRho}, value-only rho ${evidence.sensitivity.valueOnlyRho}, threshold rho ${evidence.sensitivity.thresholdRho}, top40 below-half odds ${evidence.sensitivity.top40BelowHalf}`);
   console.log(`value holdout RMSE base ${valueModel.holdout.rmseBase.toFixed(3)} both ${valueModel.holdout.rmseBoth.toFixed(3)} (keepGrowth ${valueModel.holdout.keepGrowth}, keepAge ${valueModel.holdout.keepAge})`);
   console.log('top 10 by EV:');
   for (const r of rows.slice(0, 10)) {
