@@ -10,6 +10,7 @@
 import {
   ageDays,
   blendFor,
+  HEADLINE_ODDS_FLOOR,
   oddsFeatureValues,
   percentile,
   type Multiples,
@@ -55,6 +56,8 @@ export interface EvidenceCard {
   drivers: [string, number, number][];
   /** [verdict, $/hour, min capital $]. */
   farm: [string, number, number];
+  /** 1 when launch odds sit under the headline floor (a long shot). */
+  ls?: 1;
   /** Top-10 rows only: the observable that would reprice this row first. */
   mind?: string;
 }
@@ -171,6 +174,7 @@ export function buildCards(
       drivers: topDrivers(model, p, asOf),
       farm: [row.farm.verdict, row.farm.usdPerHour, row.farm.minCapitalUsd],
     };
+    if (row.odds < HEADLINE_ODDS_FLOOR) card.ls = 1;
     if (row.rank <= 10) card.mind = changeOurMind(row, multiples, model, asOf);
     return card;
   });
@@ -197,15 +201,15 @@ export interface CategoryDive {
 function categoryClause(name: string): string {
   switch (name) {
     case 'Lending':
-      return 'Lending tokens typically capture a share of interest-margin revenue, which supports a higher multiple than governance-only tokens.';
+      return 'Lending tokens typically capture a share of interest-margin revenue, supporting a higher multiple than governance-only tokens.';
     case 'Dexs':
-      return 'DEX tokens split between fee-sharing and governance-only designs, and the wide interquartile range is that split made visible.';
+      return 'DEX tokens split between fee-sharing and governance-only designs; the wide interquartile range is that split made visible.';
     case 'RWA':
-      return 'RWA wrappers tokenize off-chain yield; their multiples price the wrapper rather than the underlying asset and stay compressed.';
+      return 'RWA wrappers tokenize off-chain yield; their multiples price the wrapper, not the underlying asset, and stay compressed.';
     case 'Risk Curators':
-      return 'Curator tokens price fee streams on managed vaults; with few traded peers this multiple is among the least certain on the board.';
+      return 'Curator tokens price fee streams on managed vaults; with few traded peers this multiple is among the least certain here.';
     case 'Basis Trading':
-      return 'Basis-trade tokens monetize funding-rate spreads, so their multiples swing with the funding cycle.';
+      return 'Basis-trade tokens monetize funding-rate spreads; their multiples swing with the funding cycle.';
     case 'Cross Chain Bridge':
       return 'Bridge tokens price message-fee flow against security risk; a hot median on few comps should be read with care.';
     case 'Yield Aggregator':
@@ -217,7 +221,7 @@ function categoryClause(name: string): string {
     case 'Prediction Market':
       return 'Prediction-market tokens price event-volume fees; with few traded peers the multiple leans on category shrinkage.';
     default:
-      return 'The multiple is read straight from traded peers in the category; no structural premium is assumed beyond what they show.';
+      return 'The multiple is read from traded peers in the category; no structural premium is assumed beyond what they show.';
   }
 }
 
@@ -257,7 +261,7 @@ export function buildDeepDives(
     const text =
       `${compN} traded comps: median multiple ${med.toFixed(3)} (IQR ${p25.toFixed(3)}-${p75.toFixed(3)}), ${rel} the global ${multiples.globalMedian.toFixed(3)}; applied blend ${blend.toFixed(3)}. ` +
       `${(launchRate * 100).toFixed(0)}% of dated ${name} peers carry a token (all peers ${(model.globalRate * 100).toFixed(0)}%). ` +
-      `${list.length} board rows hold $${(ev / 1e6).toFixed(1)}M of EV, led by ${top[0]![0]} (#${top[0]![1]}). ` +
+      `${list.length} rows hold $${(ev / 1e6).toFixed(1)}M of EV, led by ${top[0]![0]} (#${top[0]![1]}). ` +
       categoryClause(name);
     return {
       name,
@@ -372,6 +376,7 @@ export function buildEvidence(input: EvidenceInput) {
     .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
   const limitations =
     `The snapshot is sealed at ${asOf}; anything launched, announced or repriced after that date is invisible here. ` +
+    `Headline ranks 1-10 require at least 30% modelled launch odds; rows under the floor are long shots, ranked by expected value after the headline block. ` +
     `Two top rows need care: USDD is recorded without a token in the snapshot and is ranked as pre-token on that basis, ` +
     `and Polymarket International's odds are carried largely by its category's peer rate rather than protocol-specific signals. ` +
     `Comparables are protocols whose tokens already trade with a recorded market cap, so the multiples inherit survivorship: ` +

@@ -744,11 +744,30 @@ export interface BoardRowCore {
   ev: number;
 }
 
+/** Launch odds a row needs to hold a headline (top-10) rank. */
+export const HEADLINE_ODDS_FLOOR = 0.3;
+
+/**
+ * Displayed ranks under the headline odds floor: rows are ordered by
+ * expected value, the first ten with launch odds at or above the floor
+ * take ranks 1-10, and every remaining row follows in expected-value
+ * order as a long shot. Returns slug -> rank.
+ */
+export function headlineRanks(scored: { slug: string; ev: number; odds: number }[]): Map<string, number> {
+  const byEv = [...scored].sort((a, z) => z.ev - a.ev || (a.slug < z.slug ? -1 : 1));
+  const headline = byEv.filter((s) => s.odds >= HEADLINE_ODDS_FLOOR).slice(0, 10);
+  const headlineSet = new Set(headline.map((s) => s.slug));
+  const ordered = [...headline, ...byEv.filter((s) => !headlineSet.has(s.slug))];
+  const out = new Map<string, number>();
+  ordered.forEach((s, i) => out.set(s.slug, i + 1));
+  return out;
+}
+
 /**
  * Rank ranges from resampling the comparable set: each resample refits
  * the multiples and the value model, recomputes every row's expected
- * value (odds held fixed), and re-ranks. The p10-p90 band of the
- * resampled ranks is the row's rank range.
+ * value (odds held fixed), and re-ranks under the headline odds floor.
+ * The p10-p90 band of the resampled ranks is the row's rank range.
  */
 export function bootstrapRankRanges(rows: BoardRowCore[], comps: Protocol[], asOf: string): Map<string, [number, number]> {
   const rand = mulberry32(BOOTSTRAP_SEED);
@@ -759,9 +778,9 @@ export function bootstrapRankRanges(rows: BoardRowCore[], comps: Protocol[], asO
     for (let i = 0; i < comps.length; i++) sample.push(comps[Math.floor(rand() * comps.length)]!);
     const m = computeMultiples(sample);
     const vm = fitValueModel(sample, m, asOf);
-    const scored = rows.map((r) => ({ slug: r.protocol.slug, ev: valueIfLaunched(r.protocol, vm, m, asOf).value * r.odds }));
-    scored.sort((a, z) => z.ev - a.ev || (a.slug < z.slug ? -1 : 1));
-    scored.forEach((s, i) => rankSamples.get(s.slug)!.push(i + 1));
+    const scored = rows.map((r) => ({ slug: r.protocol.slug, ev: valueIfLaunched(r.protocol, vm, m, asOf).value * r.odds, odds: r.odds }));
+    const ranks = headlineRanks(scored);
+    for (const [slug, rank] of ranks) rankSamples.get(slug)!.push(rank);
   }
   const out = new Map<string, [number, number]>();
   for (const [slug, samples] of rankSamples) {
