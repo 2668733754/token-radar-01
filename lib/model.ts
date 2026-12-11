@@ -117,6 +117,23 @@ export function boardEligible(p: Protocol): boolean {
 }
 
 /**
+ * Why a tokenless protocol is excluded from the board, in the house rule
+ * that catches it first: derivative category, wrapped/staked name,
+ * exchange-branded name, then versioned product. Null when it passes.
+ */
+export function exclusionReason(p: Protocol): string | null {
+  if (p.category !== null && DERIVATIVE_CATEGORIES.has(p.category)) {
+    if (p.category === 'Bridge' || p.category === 'Canonical Bridge') return 'bridged product (bridge category)';
+    if (p.category === 'CEX') return 'exchange product (CEX category)';
+    return 'staked product (liquid staking/restaking category)';
+  }
+  if (WRAPPED_WORD.test(p.name)) return 'wrapped/staked product (name)';
+  if (EXCHANGE_PREFIXES.some((e) => p.name.startsWith(e))) return 'exchange-branded product';
+  if (VERSION_SUFFIX.test(p.name)) return 'versioned product of a traded token';
+  return null;
+}
+
+/**
  * Peer universe for the launch-odds model: protocols that could plausibly
  * launch a token of their own, token-bearing or not. Stablecoin wrappers
  * join the derivative categories here, and wrapped-name products are out;

@@ -57,7 +57,36 @@ export interface EvidenceCard {
   farm: [string, number, number];
   /** Top-10 rows only: the observable that would reprice this row first. */
   mind?: string;
+  /** Top-10 rows only: the strongest counter-consideration a skeptic would raise, and how the model treats it. */
+  skeptic?: string;
 }
+
+/**
+ * The skeptic's case against each top-10 row, written against the
+ * snapshot record: every ranked row records no token as of the snapshot
+ * date, and these notes say where that record is weakest. The model
+ * ranks on the snapshot record regardless; the flag is the treatment.
+ */
+export const SKEPTICS: Record<string, string> = {
+  'bittensor-dtao':
+    'TAO already trades, and dTAO subnet tokens exist under it; the snapshot records no token for this row, so it is ranked as pre-token on that basis. If subnet-token value accrues to TAO holders rather than a new launch, this is the most contestable row on the board.',
+  usdd:
+    'USDD is itself a stablecoin: a governance token for its issuer would be a different claim than a launch by a tokenless protocol. It is ranked on the snapshot record (no token recorded) and flagged here rather than silently promoted.',
+  'circle-gateway':
+    'Circle is a large regulated issuer (USDC); a token here is a corporate decision, not a protocol launch, and the category (Cross Chain Bridge) is one the house rules treat as derivative-adjacent. The odds lean on category peers, not on Circle-specific signals.',
+  'bitfi-basis':
+    'Basis-trade yield depends on funding rates staying positive; a funding-regime flip cuts TVL and the multiple peers trade at together, and the snapshot already shows a -10.3% week.',
+  onre: 'RWA yield depends on off-chain collateral performance the snapshot cannot see; the TVL quality behind the value is taken on trust from the listing.',
+  'polymarket-international':
+    'Listed since 2021 with no token recorded: the 89% odds lean on age and the prediction-market peer rate, but five tokenless years is also evidence against a launch. The age term cuts both ways and the model only sees one side of it.',
+  opentrade:
+    'Institutional RWA flow can move to a competing venue quickly; TVL stickiness is assumed by the size curve, not observed in the snapshot.',
+  'plume-vaults':
+    'Vault TVL may be chasing incentives rather than yield; if rewards pause, TVL and implied value fall together, and the 7-day change is already negative.',
+  veda: 'The value is large ($31.1M) but the odds are sub-coin-flip (46%): this row stands on size, and its bootstrap rank band is correspondingly wide.',
+  'steakhouse-financial':
+    'Odds of 24% are the lowest in the top 10, and only one traded Risk Curators comparable anchors the multiple before shrinkage; this is a value bet on curator fee streams, not a likely launch.',
+};
 
 /**
  * The three traded comparables nearest in size: same category first,
@@ -171,7 +200,10 @@ export function buildCards(
       drivers: topDrivers(model, p, asOf),
       farm: [row.farm.verdict, row.farm.usdPerHour, row.farm.minCapitalUsd],
     };
-    if (row.rank <= 10) card.mind = changeOurMind(row, multiples, model, asOf);
+    if (row.rank <= 10) {
+      card.mind = changeOurMind(row, multiples, model, asOf);
+      card.skeptic = SKEPTICS[p.slug] ?? 'Ranked on the snapshot record (no token recorded); no protocol-specific counter-consideration beyond the category peer record.';
+    }
     return card;
   });
 }
@@ -364,7 +396,7 @@ export interface EvidenceInput {
 /** The full evidence payload written to dashboard/evidence.js. */
 export function buildEvidence(input: EvidenceInput) {
   const { rows, multiples, model, compsByCategory, globalComps, protocols, asOf } = input;
-  const cards = buildCards(rows, multiples, model, compsByCategory, globalComps, asOf, 40);
+  const cards = buildCards(rows, multiples, model, compsByCategory, globalComps, asOf, 26);
   const deepDives = buildDeepDives(rows, multiples, model, protocols, 6);
   const sensitivity = buildSensitivity(rows);
   const multiplesTable = [...multiples.byCategory.entries()]
