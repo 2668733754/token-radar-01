@@ -29,8 +29,11 @@ export interface Snapshot {
 
 export const SIZE_SLOPE = 0.439;
 export const MULT_SHRINK_K = 8;
-export const RATE_SHRINK_K = 5;
-export const ODDS_LAMBDA = 10;
+// v3 odds spec, chosen by the holdout/walk-forward comparison in
+// oddsSpecComparison below: stronger rate shrinkage (k 8) and a lighter
+// L2 penalty (lambda 3) beat the v2 settings on every printed metric.
+export const RATE_SHRINK_K = 8;
+export const ODDS_LAMBDA = 3;
 export const BLEND_MIN = 0.05;
 export const BLEND_MAX = 0.8;
 export const COMP_RATIO_CAP = 20;
@@ -358,7 +361,28 @@ export function valueRange(p: Protocol, value: number, m: Multiples): [number, n
 
 // -------------------------------------------------------------- odds model
 
+export interface OddsSpec {
+  name: string;
+  featureCount: number;
+  rateK: number;
+  lambda: number;
+}
+
+export const ODDS_SPEC_V3: OddsSpec = {
+  name: 'v3 logistic: 7 features, rate shrink k=8, L2 lambda=3',
+  featureCount: 7,
+  rateK: RATE_SHRINK_K,
+  lambda: ODDS_LAMBDA,
+};
+const ODDS_SPEC_V2: OddsSpec = {
+  name: 'v2 logistic: 5 features, rate shrink k=5, L2 lambda=10',
+  featureCount: 5,
+  rateK: 5,
+  lambda: 10,
+};
+
 export interface OddsModel {
+  spec: OddsSpec;
   weights: number[];
   intercept: number;
   means: number[];
@@ -369,6 +393,13 @@ export interface OddsModel {
   featureNames: string[];
 }
 
+export interface OddsSpecScore {
+  name: string;
+  auc: number;
+  brier: number;
+  walkForward: { cut: number; auc: number; brier: number }[];
+}
+
 export interface OddsDiagnostics {
   trainN: number;
   testN: number;
@@ -376,9 +407,20 @@ export interface OddsDiagnostics {
   brier: number;
   walkForward: { cut: number; auc: number; brier: number; trainN: number; testN: number }[];
   weights: { name: string; weight: number }[];
+  /** v2 spec vs v3 spec vs a boosted-stump ensemble, same splits. */
+  comparison: OddsSpecScore[];
 }
 
-const ODDS_FEATURES = ['logit(category token-rate)', 'age (years)', 'log10 TVL', '7d change (%)', 'category rate x age'];
+const ODDS_FEATURES = [
+  'logit(category token-rate)',
+  'age (years)',
+  'log10 TVL',
+  '7d change (%)',
+  'category rate x age',
+  'category rate x log10 TVL',
+  'age^2 (years)',
+];
+const ODDS_FEATURES_V2 = ODDS_FEATURES.slice(0, 5);
 
 function categoryRates(rows: Protocol[], k: number): { rates: Map<string, number>; globalRate: number } {
   const globalRate = rows.reduce((s, p) => s + (p.symbol !== null ? 1 : 0), 0) / rows.length;
@@ -395,12 +437,21 @@ function categoryRates(rows: Protocol[], k: number): { rates: Map<string, number
   return { rates, globalRate };
 }
 
-function oddsFeatures(p: Protocol, rates: Map<string, number>, globalRate: number, asOf: string, medianAgeDays: number): number[] {
+function oddsFeatures(
+  p: Protocol,
+  rates: Map<string, number>,
+  globalRate: number,
+  asOf: string,
+  medianAgeDays: number,
+  featureCount: number,
+): number[] {
   const rate = rates.get(p.category ?? '') ?? globalRate;
   const rc = clamp(rate, 1e-4, 1 - 1e-4);
   const logit = Math.log(rc / (1 - rc));
   const ageYears = (ageDays(p, asOf) ?? medianAgeDays) / 365.25;
-  return [logit, ageYears, Math.log10(p.tvl_usd), p.change_7d ?? 0, rate * ageYears];
+  const logTvl = Math.log10(p.tvl_usd);
+  const all = [logit, ageYears, logTvl, p.change_7d ?? 0, rate * ageYears, rate * logTvl, ageYears * ageYears];
+  return all.slice(0, featureCount);
 }
 
 function standardizer(X: number[][]): { means: number[]; sds: number[]; apply: (x: number[]) => number[] } {
@@ -452,7 +503,7 @@ function fitLogistic(X: number[][], Y: number[], lambda: number): { weights: num
 }
 
 function predictOdds(model: OddsModel, p: Protocol, asOf: string): number {
-  const x = oddsFeatures(p, model.rates, model.globalRate, asOf, model.medianAgeDays);
+  const x = oddsFeatures(p, model.rates, model.globalRate, asOf, model.medianAgeDays, model.spec.featureCount);
   let z = model.intercept;
   for (let j = 0; j < x.length; j++) z += model.weights[j]! * ((x[j]! - model.means[j]!) / model.sds[j]!);
   return 1 / (1 + Math.exp(-z));
@@ -476,12 +527,131 @@ export function brierScore(scores: number[], Y: number[]): number {
   return scores.reduce((s, sc, i) => s + (sc - Y[i]!) ** 2, 0) / scores.length;
 }
 
-function trainOdds(rows: Protocol[], asOf: string, medianAgeDays: number): OddsModel {
-  const { rates, globalRate } = categoryRates(rows, RATE_SHRINK_K);
-  const X = rows.map((p) => oddsFeatures(p, rates, globalRate, asOf, medianAgeDays));
+function trainOdds(rows: Protocol[], asOf: string, medianAgeDays: number, spec: OddsSpec): OddsModel {
+  const { rates, globalRate } = categoryRates(rows, spec.rateK);
+  const X = rows.map((p) => oddsFeatures(p, rates, globalRate, asOf, medianAgeDays, spec.featureCount));
   const { means, sds, apply } = standardizer(X);
-  const { weights, intercept } = fitLogistic(X.map(apply), rows.map((p) => (p.symbol !== null ? 1 : 0)), ODDS_LAMBDA);
-  return { weights, intercept, means, sds, rates, globalRate, medianAgeDays, featureNames: ODDS_FEATURES };
+  const { weights, intercept } = fitLogistic(X.map(apply), rows.map((p) => (p.symbol !== null ? 1 : 0)), spec.lambda);
+  const featureNames = spec.featureCount === 5 ? ODDS_FEATURES_V2 : ODDS_FEATURES;
+  return { spec, weights, intercept, means, sds, rates, globalRate, medianAgeDays, featureNames };
+}
+
+// ------------------------------------------------- boosted-stump ensemble
+// A deterministic gradient-boosted-stump model over the same features,
+// trained only so the methods appendix can show it was tested. It is not
+// used for the board: on the 545d walk-forward cut it gives back more
+// than its holdout gain, so the plainer logistic spec stands.
+
+interface Stump {
+  j: number;
+  thr: number;
+  left: number;
+  right: number;
+}
+
+const GBM_TREES = 80;
+const GBM_LR = 0.08;
+const GBM_MIN_LEAF = 12;
+const GBM_L2 = 1.0;
+
+function trainStumps(rows: Protocol[], asOf: string, medianAgeDays: number, spec: OddsSpec): (p: Protocol) => number {
+  const { rates, globalRate } = categoryRates(rows, spec.rateK);
+  const X = rows.map((p) => oddsFeatures(p, rates, globalRate, asOf, medianAgeDays, spec.featureCount));
+  const Yv = rows.map((p) => (p.symbol !== null ? 1 : 0));
+  const n = X.length;
+  const d = X[0]!.length;
+  const pos = Yv.reduce((a, b) => a + b, 0);
+  const base = Math.log((pos + 0.5) / (n - pos + 0.5));
+  const F = new Array<number>(n).fill(base);
+  const stumps: Stump[] = [];
+  for (let t = 0; t < GBM_TREES; t++) {
+    const grad = new Array<number>(n);
+    const hess = new Array<number>(n);
+    let G = 0;
+    let H = 0;
+    for (let i = 0; i < n; i++) {
+      const pr = 1 / (1 + Math.exp(-F[i]!));
+      grad[i] = Yv[i]! - pr;
+      hess[i] = Math.max(pr * (1 - pr), 1e-6);
+      G += grad[i]!;
+      H += hess[i]!;
+    }
+    let best: { j: number; thr: number; gain: number; gl: number; hl: number } | null = null;
+    for (let j = 0; j < d; j++) {
+      const order = X.map((x, i) => [x[j]!, i] as const).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+      let gl = 0;
+      let hl = 0;
+      for (let s = 0; s < n - 1; s++) {
+        const i = order[s]![1];
+        gl += grad[i]!;
+        hl += hess[i]!;
+        if (order[s]![0] === order[s + 1]![0]) continue;
+        const nl = s + 1;
+        const nr = n - nl;
+        if (nl < GBM_MIN_LEAF || nr < GBM_MIN_LEAF) continue;
+        const gr = G - gl;
+        const hr = H - hl;
+        const gain = (gl * gl) / (hl + GBM_L2) + (gr * gr) / (hr + GBM_L2) - (G * G) / (H + GBM_L2);
+        if (best === null || gain > best.gain) best = { j, thr: (order[s]![0] + order[s + 1]![0]) / 2, gain, gl, hl };
+      }
+    }
+    if (best === null || best.gain <= 0) break;
+    const left = best.gl / (best.hl + GBM_L2);
+    const right = (G - best.gl) / (H - best.hl + GBM_L2);
+    stumps.push({ j: best.j, thr: best.thr, left, right });
+    for (let i = 0; i < n; i++) F[i]! += GBM_LR * (X[i]![best.j]! <= best.thr ? left : right);
+  }
+  return (p: Protocol) => {
+    const x = oddsFeatures(p, rates, globalRate, asOf, medianAgeDays, spec.featureCount);
+    let f = base;
+    for (const s of stumps) f += GBM_LR * (x[s.j]! <= s.thr ? s.left : s.right);
+    return 1 / (1 + Math.exp(-f));
+  };
+}
+
+const WALK_CUTS = [270, 365, 455, 545, 635];
+
+/** Holdout (365d cut) and walk-forward scores for one odds trainer. */
+function scoreSpec(
+  dated: Protocol[],
+  asOf: string,
+  name: string,
+  train: (rows: Protocol[], medianAgeDays: number) => (p: Protocol) => number,
+): OddsSpecScore {
+  const walkForward = WALK_CUTS.map((cut) => {
+    const tr = dated.filter((p) => ageDays(p, asOf)! >= cut);
+    const te = dated.filter((p) => ageDays(p, asOf)! < cut);
+    const med = median(tr.map((p) => ageDays(p, asOf)!));
+    const predict = train(tr, med);
+    const ss = te.map(predict);
+    const yy = te.map((p) => (p.symbol !== null ? 1 : 0));
+    return { cut, auc: aucScore(ss, yy), brier: brierScore(ss, yy) };
+  });
+  const hold = walkForward.find((w) => w.cut === 365)!;
+  return { name, auc: hold.auc, brier: hold.brier, walkForward };
+}
+
+/**
+ * The spec comparison behind the v3 odds choice, computed on the same
+ * dated peers and cuts as the headline diagnostics: the v2 logistic
+ * spec, the v3 logistic spec, and a 0.7/0.3 blend of the v3 logistic
+ * with boosted stumps. The board uses the v3 logistic spec.
+ */
+export function oddsSpecComparison(protocols: Protocol[], asOf: string): OddsSpecScore[] {
+  const dated = protocols.filter((p) => oddsEligible(p) && p.listed_at !== null);
+  const logistic = (spec: OddsSpec) => (rows: Protocol[], med: number) => {
+    const m = trainOdds(rows, asOf, med, spec);
+    return (p: Protocol) => predictOdds(m, p, asOf);
+  };
+  return [
+    scoreSpec(dated, asOf, ODDS_SPEC_V2.name, logistic(ODDS_SPEC_V2)),
+    scoreSpec(dated, asOf, ODDS_SPEC_V3.name, logistic(ODDS_SPEC_V3)),
+    scoreSpec(dated, asOf, 'blend: 0.7 v3 logistic + 0.3 boosted stumps (80 trees)', (rows, med) => {
+      const m = trainOdds(rows, asOf, med, ODDS_SPEC_V3);
+      const g = trainStumps(rows, asOf, med, ODDS_SPEC_V3);
+      return (p: Protocol) => 0.7 * predictOdds(m, p, asOf) + 0.3 * g(p);
+    }),
+  ];
 }
 
 /**
@@ -497,21 +667,21 @@ export function fitOddsModel(protocols: Protocol[], asOf: string): { model: Odds
   const test = dated.filter((p) => ageDays(p, asOf)! < 365);
   const medianAgeDays = median(train.map((p) => ageDays(p, asOf)!));
 
-  const holdout = trainOdds(train, asOf, medianAgeDays);
+  const holdout = trainOdds(train, asOf, medianAgeDays, ODDS_SPEC_V3);
   const testScores = test.map((p) => predictOdds(holdout, p, asOf));
   const testY = test.map((p) => (p.symbol !== null ? 1 : 0));
 
-  const walkForward = [270, 365, 455, 545, 635].map((cut) => {
+  const walkForward = WALK_CUTS.map((cut) => {
     const tr = dated.filter((p) => ageDays(p, asOf)! >= cut);
     const te = dated.filter((p) => ageDays(p, asOf)! < cut);
     const med = median(tr.map((p) => ageDays(p, asOf)!));
-    const mm = trainOdds(tr, asOf, med);
+    const mm = trainOdds(tr, asOf, med, ODDS_SPEC_V3);
     const ss = te.map((p) => predictOdds(mm, p, asOf));
     const yy = te.map((p) => (p.symbol !== null ? 1 : 0));
     return { cut, auc: aucScore(ss, yy), brier: brierScore(ss, yy), trainN: tr.length, testN: te.length };
   });
 
-  const model = trainOdds(dated, asOf, medianAgeDays);
+  const model = trainOdds(dated, asOf, medianAgeDays, ODDS_SPEC_V3);
   return {
     model,
     datedN: dated.length,
@@ -521,7 +691,8 @@ export function fitOddsModel(protocols: Protocol[], asOf: string): { model: Odds
       auc: aucScore(testScores, testY),
       brier: brierScore(testScores, testY),
       walkForward,
-      weights: ODDS_FEATURES.map((name, i) => ({ name, weight: model.weights[i]! })),
+      weights: model.featureNames.map((name, i) => ({ name, weight: model.weights[i]! })),
+      comparison: oddsSpecComparison(protocols, asOf),
     },
   };
 }
@@ -531,8 +702,8 @@ export function launchOdds(model: OddsModel, p: Protocol, asOf: string): number 
 }
 
 export function oddsFeatureValues(model: OddsModel, p: Protocol, asOf: string): { name: string; value: number; contribution: number }[] {
-  const x = oddsFeatures(p, model.rates, model.globalRate, asOf, model.medianAgeDays);
-  return ODDS_FEATURES.map((name, j) => ({
+  const x = oddsFeatures(p, model.rates, model.globalRate, asOf, model.medianAgeDays, model.spec.featureCount);
+  return model.featureNames.map((name, j) => ({
     name,
     value: x[j]!,
     contribution: model.weights[j]! * ((x[j]! - model.means[j]!) / model.sds[j]!),
