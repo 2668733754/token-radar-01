@@ -24,11 +24,11 @@ Top 5 by expected value:
 
 | # | Protocol | Expected value | Value if launched | Launch odds |
 |---|---|---|---|---|
-| 1 | USDD | $24.7M | $37.6M | 66% |
-| 2 | Bittensor dTAO | $22.5M | $39.8M | 57% |
-| 3 | Circle Gateway | $18.4M | $34.3M | 54% |
-| 4 | Steakhouse Financial | $18.2M | $58.4M | 31% |
-| 5 | OnRe | $17.6M | $30.5M | 58% |
+| 1 | Bittensor dTAO | $24.2M | $39.8M | 61% |
+| 2 | USDD | $23.1M | $37.6M | 62% |
+| 3 | Circle Gateway | $18.8M | $34.3M | 55% |
+| 4 | BitFi Basis | $16.9M | $23.9M | 71% |
+| 5 | OnRe | $16.8M | $30.5M | 55% |
 
 ## Value if launched
 
@@ -40,23 +40,33 @@ Each ranked protocol is priced as if its token launched today at the multiple it
 
 ## Launch odds
 
-A from-scratch logistic regression (IRLS, L2 λ=10) over 444 dated peer protocols, labelled by whether the snapshot records a token. Features: logit of the shrunk category token-rate (k=5), age in years, log₁₀ TVL, 7-day change, and category-rate × age. Trained on protocols listed ≥365 days ago (n=317), tested on younger ones (n=127):
+The board's odds are a blend: **0.7 × a 7-feature logistic regression + 0.3 × gradient-boosted stumps** over the same features, both implemented from scratch in TypeScript. The logistic (IRLS, L2 λ=3) uses the logit of the shrunk category token-rate (k=8), age in years, log₁₀ TVL, 7-day change, category-rate × age, category-rate × log₁₀ TVL, and age². The stump ensemble (80 trees, learning rate 0.08, minimum leaf 12) fits the logistic's residuals on the same 444 dated peers, labelled by whether the snapshot records a token.
 
-- **Holdout AUC 0.769, Brier 0.188**
-- Walk-forward AUC by age cut: 270d 0.769 · 365d 0.769 · 455d 0.739 · 545d 0.615 · 635d 0.635 — the model is honest about where it weakens (older cuts leave a younger, harder test set).
-- The board's odds come from the same specification refit on all 444 dated peers. Standardized weights: category rate +0.67, age +0.47, size +0.36, rate×age +0.40, 7d change −0.18 (hot money this week slightly *lowers* launch odds once size and age are accounted for).
+The spec was chosen by an honest test — train on protocols listed ≥365 days ago (n=317), test on younger ones (n=127), plus walk-forward repeats at five age cuts:
+
+| Spec | Holdout AUC | Brier | Walk-forward AUC (270/365/455/545/635d) |
+|---|---|---|---|
+| 5-feature logistic (v2) | 0.769 | 0.188 | 0.769 · 0.769 · 0.739 · 0.615 · 0.635 |
+| 7-feature logistic | 0.772 | 0.186 | 0.775 · 0.779 · 0.745 · 0.630 · 0.644 |
+| **Blend (board)** | **0.779** | **0.185** | 0.789 · 0.779 · 0.749 · 0.627 · 0.652 |
+
+The blend beats both logistic specs on holdout AUC and Brier and degrades no walk-forward cut by more than 0.003 against the 7-feature logistic, so it is what the board uses (refit on all 444 dated peers). Per-row odds drivers shown in the dashboard are the logistic component's contributions — 70% of the blend, labelled as such. Standardized logistic weights: category-rate × size +0.59, age +0.48, category rate +0.25, size +0.25, age² +0.34, rate×age +0.11, 7d change −0.50 (hot money this week *lowers* launch odds once size, age and category are accounted for — the rate×size term carries what the raw category rate used to).
+
+## Evidence layer
+
+Every top-40 row carries an evidence card in the dashboard's detail drawer (and in the dossier text): its 3 nearest traded comparables by size, where its applied multiple sits against the category's p25/median/p75, the valuation bridge in numbers (size curve → category → growth → age → value, with the quartile range), its top-3 odds drivers with signed log-odds contributions, and its farm verdict in one line. Each top-10 card adds a "what would change our mind" observable — the concrete event that would reprice the row first. Six category deep-dives cover the categories carrying the most expected value (Dexs, RWA, Lending, Risk Curators, Basis Trading, Onchain Capital Allocator): comparable count, median multiple with IQR, dated-peer launch rate, the category's top-3 ranked protocols, and why the multiple is what it is. A methods appendix stress-tests the ranking: removing the category factor (global multiple only) gives Spearman ρ=0.968 against the board (34/40 top-40 overlap) — category calibration refines the order rather than inventing it; ranking by value alone gives ρ=0.762 (29/40), so the odds model does real work; thresholding odds (sub-0.5 at one-tenth weight) gives ρ=0.950 (26/40), and 14 of the top 40 carry sub-coin-flip odds and stand on value.
 
 ## Uncertainty
 
-Every row carries two bands. The **value range** scales the point estimate by its category comparables' mcap/TVL quartiles (p25–p75). The **rank range** comes from 250 seeded bootstrap resamples of the comparable set, refitting the multiples and value model each time and re-ranking (odds held fixed): USDD's rank band is 1–11; the median row's band is ~50 ranks wide. The dashboard shows a per-row confidence chip with the comparable count behind it.
+Every row carries two bands. The **value range** scales the point estimate by its category comparables' mcap/TVL quartiles (p25–p75). The **rank range** comes from 250 seeded bootstrap resamples of the comparable set, refitting the multiples and value model each time and re-ranking (odds held fixed): Bittensor dTAO's rank band is 1–15; the median row's band is ~49 ranks wide. The dashboard shows a per-row confidence chip with the comparable count behind it.
 
 ## Farm verdicts
 
-Each row has a concrete farm plan: 8–11 steps, every step costed in dollars and minutes, shaped by the protocol's category (a lending loop is not a basis trade is not a bridge route), its TVL tier (minimum viable capital $250–$5,000) and its chains' gas reality, plus a category-specific risk note. The verdict assumes a launch allocates 5% of expected value to farmers, shared against competing capital of 2% of TVL over a 90-day window, net of step costs: ≥$20/h **farm**, $7–20/h **marginal**, below that **skip**. Current split: 76 farm / 43 marginal / 79 skip.
+Each row has a concrete farm plan: 8–11 steps, every step costed in dollars and minutes, shaped by the protocol's category (a lending loop is not a basis trade is not a bridge route), its TVL tier (minimum viable capital $250–$5,000) and its chains' gas reality, plus a category-specific risk note. The verdict assumes a launch allocates 5% of expected value to farmers, shared against competing capital of 2% of TVL over a 90-day window, net of step costs: ≥$20/h **farm**, $7–20/h **marginal**, below that **skip**. Current split: 70 farm / 49 marginal / 79 skip.
 
 ## The dashboard
 
-`dashboard/` is a fully offline page (no external assets; charts are inline SVG): the sortable, filterable 198-row board with search, category/chain/verdict filters and a watchlist toggle; a detail drawer per protocol with the full model breakdown (each term's value, the odds features' log-odds contributions), the named comparables pricing the row, value and rank bands, and the costed farm steps; a methodology panel whose numbers are injected from the same computed data; an expected-value-by-category chart; the category multiples table; and the live-token comparable lane.
+`dashboard/` is a fully offline page (no external assets; charts are inline SVG): three charts over the same data — the expected-value distribution of all 198 rows, launch odds vs value-if-launched for the top 60 coloured by farm verdict, and expected value by category; the sortable, filterable 198-row board with search, category/chain/verdict filters and a watchlist toggle; a detail drawer per protocol with its evidence card (top 40), the full model breakdown (each term's value, the odds features' log-odds contributions), value and rank bands, and the costed farm steps; a methodology panel whose numbers are injected from the same computed data; the six category deep-dives; a methods appendix with the odds spec test, valuation holdout and ranking-sensitivity results; the category multiples table; and the live-token comparable lane.
 
 ## Running it
 
@@ -65,14 +75,15 @@ mkdir -p out
 MAKEFUN_OUTPUT_DIR=out node main.ts --input ../kit/token-radar-01-kit/input/snapshot.json
 ```
 
-Node 22+ standard library only (erasable TypeScript). The run is deterministic — two runs produce byte-identical `board.json`, dashboard data and `dossier.json` — and takes ~1.5 seconds. Outputs: `board.json` (198 ranked rows), `dashboard/` (page + generated `meta.js` diagnostics and `rows.js` board data), `screenshots/`, `dossier.json`.
+Node 22+ standard library only (erasable TypeScript). The run is deterministic — two runs produce byte-identical `board.json`, dashboard data and `dossier.json` — and takes ~2 seconds. Outputs: `board.json` (198 ranked rows), `dashboard/` (page + generated `meta.js` diagnostics, `evidence.js` evidence layer and `rows.js` board data), `screenshots/`, `dossier.json`.
 
 ## Layout
 
 - `main.ts` — entry: reads the snapshot, runs the models, writes all outputs
-- `lib/model.ts` — eligibility, comparables, valuation, odds model, bootstrap
+- `lib/model.ts` — eligibility, comparables, valuation, odds blend, bootstrap
+- `lib/evidence.ts` — evidence cards, category deep-dives, sensitivity, limitations
 - `lib/farm.ts` — costed farm plans and verdicts
-- `dashboard/` — offline board UI (`index.html`, `app.css`, `app.js`; `meta.js`/`rows.js` generated)
+- `dashboard/` — offline board UI (`index.html`, `app.css`, `app.js`; `meta.js`/`evidence.js`/`rows.js` generated)
 - `screenshots/` — board, detail and filtered views rendered from the dashboard
 - `vendor/makefun-board.ts` — house dossier builder (unmodified)
 

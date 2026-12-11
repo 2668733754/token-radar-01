@@ -23,6 +23,24 @@
   <ol class="strip" id="topstrip"></ol>
 </section>
 
+<section class="charts" aria-label="Board charts">
+  <article class="panel chart">
+    <h3>Expected-value distribution (198 rows)</h3>
+    <div id="histchart"></div>
+    <p class="fine">Expected value per ranked protocol, log-scaled bins. The top 10 hold most of the modelled value.</p>
+  </article>
+  <article class="panel chart">
+    <h3>Launch odds vs value if launched (top 60)</h3>
+    <div id="scatterchart"></div>
+    <p class="fine">Each dot is a top-60 protocol, coloured by farm verdict. Expected value is the product of the two axes.</p>
+  </article>
+  <article class="panel chart">
+    <h3>Expected value by category (top 8)</h3>
+    <div id="catchart"></div>
+    <p class="fine">Summed expected value of ranked protocols per category; the count is ranked rows in the category.</p>
+  </article>
+</section>
+
 <section class="controls" aria-label="Board controls">
   <label class="ctl grow">Search
     <input id="q" type="search" placeholder="Protocol name or slug…" autocomplete="off">
@@ -70,7 +88,7 @@
   <aside class="detail" id="detail" aria-label="Protocol detail">
     <div class="detail-empty" id="detail-empty">
       <h2>No protocol selected</h2>
-      <p>Select any row to see how its expected value is built: the size curve, the category multiple, growth and age adjustments, the launch-odds features, the comparable live-token protocols behind the estimate, and a step-by-step farm plan with costs.</p>
+      <p>Select any row to see how its expected value is built: the size curve, the category multiple, growth and age adjustments, the launch-odds features, the comparable live-token protocols behind the estimate, and a step-by-step farm plan with costs. Top-40 rows also carry an evidence card: nearest comparables by size, the valuation bridge, the top odds drivers, and — for the top 10 — the observable that would reprice the row first.</p>
     </div>
     <div class="detail-body" id="detail-body" hidden></div>
   </aside>
@@ -82,30 +100,29 @@
     <article class="panel">
       <h3>1 · Who is on the board</h3>
       <p id="m-accounting"></p>
-      <p>A protocol is ranked when the snapshot records no token for it (no CoinGecko id and no symbol) and it is not a wrapped, staked or bridged product of a token that already trades. The house watchlist (TVL at or above the floor, same exclusions) is a floor, never a ceiling: the board also ranks 138 eligible protocols below the floor and 20 above-floor protocols the watchlist leaves out. Protocols whose token already trades are never ranked; they form the comparable set that prices the board.</p>
+      <p>A protocol is ranked when the snapshot records no token for it (no CoinGecko id, no symbol) and it is not a wrapped, staked or bridged product of a traded token. The house watchlist (TVL at or above the floor, same exclusions) is a floor, never a ceiling: the board also ranks 138 eligible protocols below the floor and 20 above-floor protocols the watchlist leaves out. Protocols whose token already trades are never ranked; they form the comparable set that prices the board.</p>
     </article>
     <article class="panel">
       <h3>2 · Value if launched</h3>
       <p id="m-value"></p>
-      <p>Each ranked protocol is priced as if its token launched today at the multiple its peers trade at: a size curve (market cap grows as TVL<sup>0.439</sup>, fitted on the comparables) scaled by a category multiple — the category's median market-cap/TVL, shrunk toward the global median so thin categories cannot explode — with 7-day growth and age terms kept only because they improved held-out fit.</p>
+      <p>Each ranked protocol is priced as if its token launched today at the multiple its peers trade at: a size curve (market cap grows as TVL<sup>0.439</sup>) scaled by a category multiple — the category's median market-cap/TVL, shrunk toward the global median so thin categories cannot explode — with 7-day growth and age terms kept only because they improved held-out fit.</p>
     </article>
     <article class="panel">
       <h3>3 · Launch odds</h3>
       <p id="m-odds"></p>
-      <p>A logistic model on peer records: the category's token rate, protocol age, size, 7-day change and their interaction. It is trained on protocols listed at least a year ago and tested on younger ones; the board's odds come from the same specification refit on every dated peer. Expected value — the ranking key — is value-if-launched times these odds, so a huge but unlikely launch cannot outrank a likely one on size alone.</p>
+      <p>The board's odds blend two models fitted on peer records: a logistic regression (category token-rate, age, size, 7-day change, and the rate interactions) at 70% weight, and gradient-boosted stumps over the same features at 30%. Both are trained on protocols listed at least a year ago and tested on younger ones; the appendix below shows the spec test that chose the blend over either model alone. Expected value — the ranking key — is value-if-launched times these odds, so a huge but unlikely launch cannot outrank a likely one on size alone.</p>
     </article>
     <article class="panel">
       <h3>4 · Uncertainty &amp; farm verdicts</h3>
       <p id="m-uncertainty"></p>
-      <p>Every row carries a value band from its category's comparable multiples (25th–75th percentile) and a rank band from 250 bootstrap resamples of the comparable set. Farm plans price each step in dollars and minutes; the verdict assumes a launch allocates 5% of expected value to farmers, shared against competing capital of 2% of TVL over a 90-day window.</p>
+      <p>Every row carries a value band from its category's comparable multiples (25th–75th percentile) and a rank band from 250 bootstrap resamples of the comparable set. Farm plans price each step in dollars and minutes; the verdict assumes a launch allocates 5% of expected value to farmers, shared against competing capital of 2% of TVL over 90 days. The appendix below stress-tests the ranking itself.</p>
     </article>
   </div>
 
   <div class="method-grid two">
     <article class="panel">
-      <h3>Expected value by category</h3>
-      <div id="catchart"></div>
-      <p class="fine">Summed expected value of ranked protocols per category. Categories with few comparables lean on the global multiple; the confidence chip on each row says how much peer evidence stands behind it.</p>
+      <h3>Category deep-dives — where the expected value sits</h3>
+      <div id="deepdives"></div>
     </article>
     <article class="panel">
       <h3>Category multiples (comparables)</h3>
@@ -113,8 +130,14 @@
         <thead><tr><th>Category</th><th class="num">Comps</th><th class="num">Median mcap/TVL</th><th class="num">Used (shrunk)</th><th class="num">p25–p75</th></tr></thead>
         <tbody></tbody>
       </table></div>
+      <p class="fine">The multiple applied to a row is its category median shrunk toward the global median (k=8; under 3 comps the global median stands). Confidence chips on the board count these comps.</p>
     </article>
   </div>
+
+  <article class="panel">
+    <h3>Methods appendix — spec test, sensitivity, limits</h3>
+    <div id="appendix"></div>
+  </article>
 
   <article class="panel">
     <h3>Already trading — the comparable set (not ranked)</h3>
@@ -131,6 +154,7 @@
 </footer>
 
 <script src="meta.js"></script>
+<script src="evidence.js"></script>
 <script src="rows.js"></script>
 <script src="app.js"></script>
 </body>

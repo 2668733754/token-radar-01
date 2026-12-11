@@ -45,7 +45,6 @@ export interface EvidenceRow {
 
 export interface EvidenceCard {
   s: string;
-  r: number;
   /** [name, tvl $M, mcap/TVL] for the 3 nearest traded comparables. */
   comps: [string, number, number][];
   /** [blend applied, category p25, median, p75, comp count, position 0-3]. */
@@ -83,7 +82,7 @@ export function nearestComparables(
       picked.push(g);
     }
   }
-  return picked.map((c) => [c.name, r2(c.tvl_usd / 1e6), r3(c.mcap_usd! / c.tvl_usd)]);
+  return picked.map((c) => [c.name, Math.round(c.tvl_usd / 1e5) / 10, r3(c.mcap_usd! / c.tvl_usd)]);
 }
 
 /** Where the applied blend sits in the category's comp multiples: 0 below p25, 1 p25-median, 2 median-p75, 3 above p75. */
@@ -166,10 +165,9 @@ export function buildCards(
     const vb = row.breakdown;
     const card: EvidenceCard = {
       s: p.slug,
-      r: row.rank,
       comps: nearestComparables(p, compsByCategory, globalComps),
       mult: [r3(blend), r3(p25), r3(med), r3(p75), st?.n ?? 0, blendPosition(blend, p25, med, p75)],
-      bridge: [r2(vb.sizeBase / 1e6), r3(vb.factor), r3(vb.growthMult), r3(vb.ageMult), r2(row.value / 1e6), r2(row.valueLo / 1e6), r2(row.valueHi / 1e6)],
+      bridge: [Math.round(vb.sizeBase / 1e5) / 10, r3(vb.factor), r3(vb.growthMult), r3(vb.ageMult), Math.round(row.value / 1e5) / 10, Math.round(row.valueLo / 1e5) / 10, Math.round(row.valueHi / 1e5) / 10],
       drivers: topDrivers(model, p, asOf),
       farm: [row.farm.verdict, row.farm.usdPerHour, row.farm.minCapitalUsd],
     };
@@ -257,10 +255,9 @@ export function buildDeepDives(
       .map((r) => [r.p.name, r.rank] as [string, number]);
     const rel = med >= multiples.globalMedian ? 'above' : 'below';
     const text =
-      `${compN} traded comparables put the median multiple at ${med.toFixed(3)} (IQR ${p25.toFixed(3)}-${p75.toFixed(3)}), ` +
-      `${rel} the global median ${multiples.globalMedian.toFixed(3)}; shrinkage sets the applied blend to ${blend.toFixed(3)}. ` +
-      `${(launchRate * 100).toFixed(0)}% of dated ${name} peers already carry a token, against ${(model.globalRate * 100).toFixed(0)}% across all peers. ` +
-      `The board holds ${list.length} ${name} row${list.length === 1 ? '' : 's'} worth $${(ev / 1e6).toFixed(1)}M of expected value, led by ${top[0]![0]} (#${top[0]![1]}). ` +
+      `${compN} traded comps: median multiple ${med.toFixed(3)} (IQR ${p25.toFixed(3)}-${p75.toFixed(3)}), ${rel} the global ${multiples.globalMedian.toFixed(3)}; applied blend ${blend.toFixed(3)}. ` +
+      `${(launchRate * 100).toFixed(0)}% of dated ${name} peers carry a token (all peers ${(model.globalRate * 100).toFixed(0)}%). ` +
+      `${list.length} board rows hold $${(ev / 1e6).toFixed(1)}M of EV, led by ${top[0]![0]} (#${top[0]![1]}). ` +
       categoryClause(name);
     return {
       name,
@@ -386,7 +383,6 @@ export function buildEvidence(input: EvidenceInput) {
     deepDives,
     sensitivity,
     multiples: multiplesTable,
-    globalMultiple: [r3(multiples.globalMedian), r3(multiples.globalP25), r3(multiples.globalP75)],
     limitations,
   };
 }
